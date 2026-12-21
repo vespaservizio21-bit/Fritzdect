@@ -1,0 +1,67 @@
+# FRITZ Watch Bridge 0.1.0
+
+Experimenteller Android-Companion für Huawei Watch GT 5 Pro (VLI-B29, 46 mm, HarmonyOS 6.0.0.32), FRITZ!Box 7590 und FRITZ!DECT 200. Kein HAP, keine Änderung der Uhren-Firmware, kein modifiziertes Gadgetbridge.
+
+## Wichtig: Status dieser Version
+Dies ist **Quellcode**, keine gebaute oder signierte APK. Android SDK und Gradle waren in der Erstellungsumgebung nicht vorhanden. Die reine Java-Protokollklasse wurde separat im vorhandenen Java-21-Source-Modus überprüft: PBKDF2-Referenz und sieben Befehlsfälle bestanden. Der Referenzhash wurde unabhängig mit Python berechnet (die im AVM-PDF abgedruckte Zeichenfolge weist eine Abweichung auf). Die Android-App wurde nicht kompiliert und weder an einer echten FRITZ!Box noch an einer Uhr getestet. Der Android-RemoteInput-Weg ist dokumentiert; ob Gadgetbridge/Huawei bei einer Drittanbieter-Messaging-Benachrichtigung auch eine Rückantwort zulässt, muss zuerst geprüft werden. Keine bestehende Kopplung oder Zifferblätter löschen.
+
+## Architektur
+Huawei-Uhr -> Gadgetbridge-Schnellantwort -> Android-Benachrichtigung (RemoteInput) -> expliziter nicht exportierter BroadcastReceiver -> lokaler FRITZ!Box AHA-HTTP-Aufruf -> Rückmeldung als aktualisierte Benachrichtigung.
+
+Gadgetbridge wird nicht gepatcht. Es gibt keine native Watch-App/kein permanentes Uhrenmenü. Die Steuerung startet mit einer Benachrichtigung der Begleit-App. Ob eine aktualisierte Meldung auf der Uhr erneut auftaucht, hängt von der Gadgetbridge-/Huawei-Version ab. Smartphone-Anzeige als alternative Kontrolle. Wenn Antworten nicht möglich sind, ist eine Weiterentwicklung nötig.
+
+## Schritt 1 – APK bauen
+### Android Studio
+1. ZIP entpacken und den enthaltenen Ordner FritzWatchBridge öffnen.
+2. JDK 17, Android SDK Platform 35 und Gradle 8.9 einrichten.
+3. Gradle Sync. Die aktuelle Version enthält keinen Gradle Wrapper: zuerst lokale Gradle-Installation verwenden (8.9), optional danach `gradle wrapper --gradle-version 8.9`.
+4. Im Terminal `gradle :app:testDebugUnitTest :app:assembleDebug` ausführen.
+5. Die Datei app/build/outputs/apk/debug/app-debug.apk auf das Handy kopieren und installieren. Die Installation aus der verwendeten Quelle erlauben und danach diese Berechtigung zurücknehmen.
+
+### Alternative: privates GitHub-Repository
+ZIP lokal entpacken, **Inhalt des Projektordners inklusive .github** ins Root eines eigenen privaten Repositories hochladen, dann Actions -> Android debug build -> Run workflow. Nach erfolgreichem Lauf das Artifact FritzWatchBridge-debug herunterladen und entpacken. Es enthält app-debug.apk. Der Workflow ist vorbereitet, wurde jedoch nicht ausgeführt. Es handelt sich um einen Debug-Build; bei Neubauten auf fremden Runnern kann eine andere Debug-Signatur entstehen und Neuinstallation erforderlich machen. Keine Zugangsdaten ins Repository eintragen.
+
+## Schritt 2 – Uhranbindung OHNE FRITZ!Box-Zugangsdaten testen
+1. Handy-App öffnen und Benachrichtigungsberechtigung erlauben.
+2. In Gadgetbridge die App FRITZ Watch Bridge für Benachrichtigungen zulassen. Gadgetbridge benötigt Android-Benachrichtigungszugriff.
+3. Gerätespezifische Einstellungen -> Anrufe und Benachrichtigungen -> Antworten (Bezeichnungen können abweichen).
+4. Vier freie Schnellantworten einstellen: FRITZ TEST, FRITZ EIN, FRITZ AUS, FRITZ STATUS. Auf die Uhr übertragen. Diese Antworten sind ggf. global und erscheinen auch bei anderen Nachrichten. Andere gewünschte Antworten nicht überschreiben.
+5. Testnachricht an Uhr senden. Auf der Uhr die Benachrichtigung öffnen -> Antworten -> FRITZ TEST.
+6. Erwartet: Handy-Benachrichtigung "TEST angekommen – nichts geschaltet.". Keine Netzwerkanfrage, keine Schaltung. Ggf. Handy-Benachrichtigung direkt mit Antwort testen, um Android und Uhr getrennt zu prüfen.
+7. Testmodus aktiv lassen. Auch FRITZ EIN und FRITZ AUS testen. Erwartet: Testmodus-Rückmeldung, keine Schaltung.
+8. Falls auf der Uhr keine Antwort-Schaltfläche oder keine Rückmeldung erscheint, zunächst Gadgetbridge-Log (ohne Geheimnisse) sichern. Das kann an Huawei-App-Kategorien, Firmware oder Gadgetbridge liegen. Nicht WhatsApp imitieren, keine fremden Paketkennungen verwenden. Keine Entkopplung nötig.
+
+## Schritt 3 – FRITZ!Box konfigurieren
+1. Im eigenen WLAN am Handy http://fritz.box aufrufen.
+2. System -> FRITZ!Box-Benutzer -> neuen separaten Benutzer anlegen, ausschließlich Smart-Home-Recht aktivieren; keinen Internet-Fernzugriff erlauben. Zugangsdaten nur auf dem Handy in die App eintragen.
+3. Smart Home -> Geräte und Gruppen -> FRITZ!DECT 200 auswählen -> AIN (12 Ziffern, ggf. auf dem Typenschild). Leerzeichen sind erlaubt und werden entfernt.
+4. App starten, Benutzername, Passwort, AIN eingeben, speichern. Testmodus zunächst anlassen.
+5. "Status auf Handy prüfen" ausführen; liest Status und Watt, ohne zu schalten. Wenn das nicht funktioniert, FRITZ-Benutzerrecht und das WLAN prüfen. FRITZ!App Smart Home als Kontrolle nutzen.
+6. Nur eine harmlose Lampe anschließen. Keine Heizung, Maschine, Pumpe, medizinischen Geräte oder Verbraucher, deren unbeaufsichtigtes Einschalten gefährlich wäre.
+7. "Echte Schaltung erlauben" aktivieren und speichern. Auf Handy Ein/Aus testen. Danach Schaltmenü an Uhr senden und FRITZ EIN bzw. FRITZ AUS auswählen. FRITZ STATUS liest den aktuellen Zustand und die Leistung. Die App meldet nur bestätigt, wenn FRITZ!Box den erwarteten Rückgabewert meldet; bei Fehlern nicht automatisch erneut schalten, sondern Zustand in der FRITZ!App prüfen.
+8. Deaktivieren: Echte Schaltung erlauben ausschalten und speichern; optional Benachrichtigung löschen.
+
+## Sicherheit und Grenzen
+- Festes Ziel http://fritz.box, keine Redirects, kein Proxy, keine öffentliche Fernsteuerung, keine Cloud, kein Portforwarding. AHA HTTP bleibt auf FRITZ!OS verfügbar, ist allerdings eingefroren; bei späterem Upgrade bietet die neue REST-API eine Alternative.
+- HTTP nur für fritz.box zugelassen. Challenge-Response (PBKDF2; Legacy MD5 für ältere Boxen), Passwort verschlüsselt via Android Keystore AES-GCM. HTTP ist **nicht** verschlüsselt: im vertrauenswürdigen eigenen WLAN nutzen; die Session-ID ist für Teilnehmer mit geeignetem Netzwerkzugriff potentiell sichtbar. Kein TLS-Vertrauen aufweichen. Vor produktivem Einsatz kann eine korrekt TLS-vertrauenswürdige HTTPS-Variante ergänzt werden.
+- Ausschließlich genaue Befehle mit FRITZ-Präfix; keine Generierung beliebiger URL-Kommandos. Keine automatische Schaltung. Kein Toggle und keine automatische Wiederholung nach Fehlern.
+- Android-Empfänger ist nicht exportiert, PendingIntent ist explizit (RemoteInput benötigt mutable). Testmodus standardmäßig aktiv (auch ohne Zugangsdaten); Live-Modus muss explizit aktiviert und gespeichert werden. Statusabfrage am Handy ist davon unabhängig.
+- Keine automatische Hintergrund-Verbindung; das Smartphone muss an sein, mit Uhr verbunden und im FRITZ-Heimnetz sein. Benachrichtigungen und die Hintergrundausführung von Gadgetbridge dürfen nicht blockiert sein. Android kann den kurzen Broadcast-Job bei außergewöhnlich langsamen Netzwerkantworten beenden. Dann Status separat prüfen.
+- Android 16 kann je nach Einstellung eine lokale Netzwerkfreigabe erfordern; keine fremden Netzwerke verwenden.
+- Firmware 6.0 auf der Uhr ist kein Beweis für Unterstützung der RemoteInput-Rückantwort. Wenn die Uhr keine Antworten für diese App anbietet, funktioniert die Fernsteuerung in dieser Version nicht. Als nächsten Schritt die Huawei-Benachrichtigungskategorien und Reply-Ereignisse in Gadgetbridge prüfen, ggf. eine explizite Integration entwickeln. Andere Alternative: signiertes Lite-Wearable-HAP + Huawei Wear Engine, erfordert Herstellerwerkzeuge und getrennte Kopplung. Nicht enthalten.
+
+## Quellcode
+- Protocol.java: Befehls-Whitelist, PBKDF2/MD5
+- FritzClient.java: lokale FRITZ!Box-API, Status/Watt
+- Settings.java: verschlüsselte Speicherung
+- WatchNotification.java: Android MessagingStyle mit RemoteInput
+- ReplyReceiver.java: Verarbeitung von Antworten
+- MainActivity.java: Einstellungen, manueller Test und Bedienung
+- ProtocolTest.java: JUnit-Tests für AVM-Beispiel und Befehls-Whitelist
+
+## Quellen
+- Gadgetbridge Antworten: https://gadgetbridge.org/basics/features/calls-replies/
+- FRITZ-API: https://fritz.com/pages/schnittstellen/
+- AHA HTTP: https://fritz.com/fileadmin/user_upload/Global/Service/Schnittstellen/AHA-HTTP-Interface.pdf
+- Login: https://fritz.support/resources/HTTP_Session-ID_DE.pdf
+- Android-RemoteInput: https://developer.android.com/reference/android/app/RemoteInput
