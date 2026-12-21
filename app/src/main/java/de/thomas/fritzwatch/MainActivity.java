@@ -14,10 +14,10 @@ import android.graphics.Color;
 public final class MainActivity extends Activity {
     EditText user,pass,ain;
     Switch live;
-    TextView status;
+    TextView status, replyStatus;
     LinearLayout root;
     private static final int REQUEST_NOTIFICATIONS=1;
-    private boolean pendingPlain;
+    private boolean pendingPlain, pendingDiagnostic;
     private String pendingText;
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
@@ -26,7 +26,7 @@ public final class MainActivity extends Activity {
         int p=(int)(20*getResources().getDisplayMetrics().density);
         root.setPadding(p,p,p,p); scroll.addView(root); setContentView(scroll);
         TextView title=new TextView(this); title.setText("FRITZ!DECT 200"); title.setTextSize(26); root.addView(title);
-        label("Version 0.2 – Steckdosensteuerung über Gadgetbridge. Starte im Testmodus.");
+        label("Version 0.3 – Wearable-Antworten, Spotify unverändert. Starte im Testmodus.");
         android.content.SharedPreferences cfg=Settings.prefs(this);
         user=field("FRITZ!Box-Benutzer",cfg.getString("user",""),InputType.TYPE_CLASS_TEXT);
         pass=field("Kennwort (leer = bisheriges behalten)","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -38,8 +38,12 @@ public final class MainActivity extends Activity {
         status.setText("Bereit. FRITZ!Box: fritz.box (lokales WLAN).");
         button("Einfacher Benachrichtigungstest (Handy / Uhr)",v->
             sendTest(true,"FRITZ Watch Bridge: einfacher Benachrichtigungstest. Keine Schaltung."));
-        button("Testnachricht an Uhr senden",v->
-            sendTest(false,"Uhrtest: antworte FRITZ TEST. Kein Schaltvorgang."));
+        button("Antworttest an Uhr senden (schaltet niemals)",v->
+            sendTest(false,true,"FRITZ TEST antworten. Kein Schaltvorgang."));
+        label("Letzte empfangene Antwort (Handy oder Uhr):");
+        replyStatus=new TextView(this); root.addView(replyStatus);
+        updateReplyStatus();
+        button("Antwortstatus aktualisieren",v->updateReplyStatus());
         button("Schaltmenü an Uhr senden",v->
             sendTest(false,"Antwort: FRITZ EIN | FRITZ AUS | FRITZ STATUS"));
         button("Android-Benachrichtigungen einstellen",v->openNotificationSettings(null));
@@ -52,37 +56,50 @@ public final class MainActivity extends Activity {
         button("Auf Handy ausschalten",v->confirm(Protocol.Command.OFF));
         WatchNotification.ensureChannels(this);
     }
+    @Override protected void onResume(){
+        super.onResume();
+        updateReplyStatus();
+    }
+    private void updateReplyStatus(){
+        if(replyStatus==null) return;
+        android.content.SharedPreferences p=getSharedPreferences("reply_diagnostics",MODE_PRIVATE);
+        long date=p.getLong("last_time",0);
+        replyStatus.setText(date==0?"Noch keine Antwort empfangen.":
+            android.text.format.DateFormat.getDateFormat(this).format(new java.util.Date(date))+" "+
+            android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(date))+" – "+p.getString("last_result",""));
+    }
     void label(String s){ TextView t=new TextView(this);t.setText(s); root.addView(t); }
     EditText field(String hint,String value,int type){ EditText e=new EditText(this);e.setHint(hint);e.setInputType(type);e.setText(value);e.setSingleLine(true);root.addView(e);return e; }
     void button(String text,View.OnClickListener listener){ Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setOnClickListener(listener);root.addView(b); }
-    void sendTest(boolean plain,String message){
+    void sendTest(boolean plain,String message){ sendTest(plain,false,message); }
+    void sendTest(boolean plain,boolean diagnostic,String message){
         WatchNotification.ensureChannels(this);
         if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
-            pendingPlain=plain; pendingText=message;
+            pendingPlain=plain; pendingDiagnostic=diagnostic; pendingText=message;
             status.setText("Android-Berechtigung für Benachrichtigungen erforderlich.");
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},REQUEST_NOTIFICATIONS);
             return;
         }
-        postTest(plain,message);
+        postTest(plain,diagnostic,message);
     }
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] results){
         super.onRequestPermissionsResult(requestCode,permissions,results);
         if(requestCode!=REQUEST_NOTIFICATIONS) return;
         String message=pendingText; pendingText=null;
         if(results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED){
-            if(message!=null) postTest(pendingPlain,message);
+            if(message!=null) postTest(pendingPlain,pendingDiagnostic,message);
             else status.setText("Benachrichtigungen erlaubt. Bitte Test erneut starten.");
         }else{
             status.setText("Benachrichtigungen nicht erlaubt. Bitte in den Android-Einstellungen freigeben.");
             openNotificationSettings(null);
         }
     }
-    private void postTest(boolean plain,String message){
+    private void postTest(boolean plain,boolean diagnostic,String message){
         String channel=plain?WatchNotification.TEST_CHANNEL:WatchNotification.CHANNEL;
         String problem=WatchNotification.problem(this,channel);
         if(problem!=null){status.setText(problem);openNotificationSettings(
             getSystemService(NotificationManager.class).areNotificationsEnabled()?channel:null);return;}
-        int id=plain?WatchNotification.publishPlain(this,message):WatchNotification.publish(this,message);
+        int id=plain?WatchNotification.publishPlain(this,message):(diagnostic?WatchNotification.publishTest(this,message):WatchNotification.publish(this,message));
         if(id<0){status.setText("Android hat die Testnachricht nicht angenommen. Einstellungen prüfen.");return;}
         status.setText("Android-Benachrichtigung wird geprüft…");
         new Handler(Looper.getMainLooper()).postDelayed(()->{

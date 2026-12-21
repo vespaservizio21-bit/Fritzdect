@@ -8,6 +8,9 @@ import javax.crypto.spec.SecretKeySpec;
 
 final class Protocol {
     enum Command { TEST, ON, OFF, STATUS, UNKNOWN }
+    static boolean isMenuPath(String path) {
+        return path != null && path.matches("/menu/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+    }
     static Command parse(String raw) {
         if (raw == null) return Command.UNKNOWN;
         switch(raw.trim().toUpperCase(Locale.ROOT)) {

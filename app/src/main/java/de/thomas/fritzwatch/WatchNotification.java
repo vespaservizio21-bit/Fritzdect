@@ -9,15 +9,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 final class WatchNotification {
     static final String KEY="fritz_command";
-    static final String ACTION="de.thomas.fritzwatch.REPLY";
+    static final String ACTION="de.thomas.fritzwatch.REPLY_V3";
     static final int ID=200; // Legacy 0.1 notification
-    static final String CHANNEL="watch_commands";
+    static final String CHANNEL="watch_commands_v3";
+    static final String LEGACY_CHANNEL="watch_commands";
     static final String TEST_CHANNEL="watch_diagnostics_v2";
     private static final AtomicInteger NEXT=new AtomicInteger(1000+(int)(System.currentTimeMillis()%1000000000L));
 
     static void ensureChannels(Context c){
         NotificationManager nm=c.getSystemService(NotificationManager.class);
-        NotificationChannel commands=new NotificationChannel(CHANNEL,"Steckdosensteuerung",NotificationManager.IMPORTANCE_DEFAULT);
+        NotificationChannel commands=new NotificationChannel(CHANNEL,"Steckdosensteuerung",NotificationManager.IMPORTANCE_HIGH);
         commands.setDescription("Steuerungsnachrichten mit Antwortfunktion");
         nm.createNotificationChannel(commands);
         NotificationChannel test=new NotificationChannel(TEST_CHANNEL,"Benachrichtigungstest",NotificationManager.IMPORTANCE_HIGH);
@@ -52,7 +53,11 @@ final class WatchNotification {
             android.content.SharedPreferences state=c.getSharedPreferences("notification_state",Context.MODE_PRIVATE);
             int previous=state.getInt(channel,-1);
             if(previous>=0) nm.cancel(previous);
-            if(CHANNEL.equals(channel)) nm.cancel(ID);
+            if(CHANNEL.equals(channel)) {
+                nm.cancel(ID);
+                int legacy=state.getInt(LEGACY_CHANNEL,-1);
+                if(legacy>=0) nm.cancel(legacy);
+            }
             int next=NEXT.incrementAndGet();
             nm.notify(next,notification);
             state.edit().putInt(channel,next).apply();
@@ -74,12 +79,15 @@ final class WatchNotification {
                 .setWhen(System.currentTimeMillis()).setShowWhen(true).build();
         return post(c,TEST_CHANNEL,n);
     }
-    static int publish(Context c,String text){
+    static int publish(Context c,String text){ return publishReply(c,text,false); }
+    static int publishTest(Context c,String text){ return publishReply(c,text,true); }
+    private static synchronized int publishReply(Context c,String text,boolean testOnly){
         ensureChannels(c);
-        Intent reply=new Intent(c,ReplyReceiver.class).setAction(ACTION);
-        PendingIntent pi=PendingIntent.getBroadcast(c,200,reply,PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+        Intent reply=new Intent(c,ReplyReceiver.class).setAction(ACTION)
+                .setData(android.net.Uri.parse("fritzwatch://reply/"+(testOnly?"test":"menu")+"/"+java.util.UUID.randomUUID()));
+        PendingIntent pi=PendingIntent.getBroadcast(c,200,reply,PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_MUTABLE);
         RemoteInput ri=new RemoteInput.Builder(KEY).setLabel("FRITZ TEST / EIN / AUS / STATUS")
-                .setChoices(new CharSequence[]{"FRITZ TEST","FRITZ EIN","FRITZ AUS","FRITZ STATUS"}).setAllowFreeFormInput(true).build();
+                .setChoices(testOnly?new CharSequence[]{"FRITZ TEST"}:new CharSequence[]{"FRITZ TEST","FRITZ EIN","FRITZ AUS","FRITZ STATUS"}).setAllowFreeFormInput(true).build();
         Notification.Action a=new Notification.Action.Builder(
             android.graphics.drawable.Icon.createWithResource(c,R.drawable.ic_power),"Antworten",pi)
             .addRemoteInput(ri).setAllowGeneratedReplies(false)
@@ -93,7 +101,20 @@ final class WatchNotification {
                 .setStyle(style).setCategory(Notification.CATEGORY_MESSAGE)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open(c))
                 .setWhen(System.currentTimeMillis()).setShowWhen(true)
-                .addAction(a).build();
-        return post(c,CHANNEL,n);
+                .setLocalOnly(false).setPriority(Notification.PRIORITY_HIGH)
+                .addAction(a)
+                // Gadgetbridge versions using NotificationCompat.WearableExtender read this list.
+                .extend(new Notification.WearableExtender().addAction(a)).build();
+        android.content.SharedPreferences state=c.getSharedPreferences("notification_state",Context.MODE_PRIVATE);
+        if(!state.edit().putString("current_reply",reply.getDataString()).commit()) return -1;
+        int id=post(c,CHANNEL,n);
+        if(id<0) state.edit().remove("current_reply").apply();
+        return id;
+    }
+    static synchronized boolean consumeCurrentReply(Context c,Intent intent) {
+        android.content.SharedPreferences state=c.getSharedPreferences("notification_state",Context.MODE_PRIVATE);
+        String current=state.getString("current_reply",null);
+        if(current==null || !current.equals(intent.getDataString())) return false;
+        return state.edit().remove("current_reply").commit();
     }
 }

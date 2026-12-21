@@ -1,6 +1,24 @@
-# FRITZ Watch Bridge 0.2.0
+# FRITZ Watch Bridge 0.3.0
 
 Experimenteller Android-Companion für Huawei Watch GT 5 Pro (VLI-B29, 46 mm, HarmonyOS 6.0.0.32), FRITZ!Box 7590 und FRITZ!DECT 200. Kein HAP, keine Änderung der Uhren-Firmware, kein modifiziertes Gadgetbridge.
+
+## Neu in 0.3 – experimenteller Antwortweg, keine Musiksteuerung
+- Reply-Aktion wird sowohl als normale Android-Aktion als auch in Notification.WearableExtender veröffentlicht. Der untersuchte Gadgetbridge NotificationListener liest ausdrücklich WearableExtender.getActions(), was in 0.2 fehlte.
+- Separater Antworttest lässt selbst im LIVE-Modus niemals einen Schaltbefehl zu. Ergebnis und Zeit der letzten Antwort bleiben im Handy sichtbar. Eine Antwort vom Handy allein ist kein Nachweis der Übertragung von der Uhr.
+- Neuer sichtbarer Steuerungskanal (hohe Wichtigkeit); ältere Benachrichtigungen werden nicht als neue Schaltmenüs wiederverwendet. Expliziter einmaliger PendingIntent mit neuer URI je Nachricht. Keine neuen Android-Berechtigungen.
+- Keine MediaSession, Medienbuttons, Audio-Fokus oder Änderungen an Spotify, Gadgetbridge, Kopplung oder Zifferblättern. Kein HAP enthalten.
+- **Wichtig:** Die Huawei-Uhr muss auf diese konkrete Benachrichtigung antworten können. Der archivierte GitHub-Stand implementiert normale Benachrichtigungen, aber im Huawei-AsynchronousResponse ist kein allgemeiner Benachrichtigungs-Reply-Handler erkennbar. Die neuere Huawei-Dokumentation nennt Schnellantworten für manche Modelle; die tatsächliche Unterstützung für GT 5 Pro/Firmware ist nicht nachgewiesen. Der Quellcode ist inzwischen auf Codeberg, dessen aktuellen Stand konnten wir nicht vollständig abrufen. Eine funktionierende Steuerung am Handgelenk wird nicht behauptet.
+- Kameraereignisse gehen im untersuchten Gadgetbridge direkt an CameraActivity; kein dokumentierter externer Huawei-Trigger. Find Phone steuert die Suchfunktion; kein nachgewiesener sicherer Schalt-Intent. P2P ist intern mit registrierten Diensten; keine allgemeine externe App-API nachgewiesen. Diese Funktionen werden nicht zweckentfremdet.
+- Native GT-Apps: Lite Wearable HAP, API-12/GT5, DevEco, Geräteprofil/Signatur, Huawei Health/DevEco Assistant bzw. Wear Engine mit passenden Gegenstellen. Eine Android-APK ist kein HAP; der native Weg erfordert einen separaten Geräte-/Verbindungstest und ist nicht Teil dieses Builds.
+
+Quellprüfung:
+- https://github.com/Freeyourgadget/Gadgetbridge/blob/master/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java
+- https://github.com/Freeyourgadget/Gadgetbridge/blob/master/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/AsynchronousResponse.java
+- https://gadgetbridge.org/basics/topics/huawei-honor/
+- https://gadgetbridge.org/internals/automations/intents-gadget/
+- https://developer.huawei.com/consumer/en/doc/harmonyos-guides-V2/run_fitnesswatch-0000001054134240-V2/
+
+Praxisprüfung: Zuerst eine normale WhatsApp-Nachricht auf der Uhr beantworten, dann die FRITZ-App in der Gadgetbridge-Benachrichtigungsliste erlauben. Einfachen Test senden, danach Antworttest senden und am Handy die Antwort über die Benachrichtigungsleiste testen. Erneut Antworttest senden und ausschließlich an der Uhr FRITZ TEST antworten. Antwortstatus am Handy aktualisieren. Erst bei erfolgreich bestätigtem Rückkanal Schaltmenü im Testmodus ausprobieren, dann ggf. LIVE (harmlose Lampe). Falls die Uhr keine Antwort anbietet, keine Neuinstallation von Gadgetbridge oder Neukopplung versuchen: Version und Gadgetbridge-Log (ohne Geheimnisse) sind für die weitere Analyse erforderlich.
 
 ## Neu in 0.2
 - Separater einfacher Android-Benachrichtigungstest ohne Schaltfunktion, mit eigenem Kanal.
