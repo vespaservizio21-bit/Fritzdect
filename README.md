@@ -1,8 +1,17 @@
-# FRITZ Watch Bridge 0.1.0
+# FRITZ Watch Bridge 0.2.0
 
 Experimenteller Android-Companion für Huawei Watch GT 5 Pro (VLI-B29, 46 mm, HarmonyOS 6.0.0.32), FRITZ!Box 7590 und FRITZ!DECT 200. Kein HAP, keine Änderung der Uhren-Firmware, kein modifiziertes Gadgetbridge.
 
-## Wichtig: Status dieser Version
+## Neu in 0.2
+- Separater einfacher Android-Benachrichtigungstest ohne Schaltfunktion, mit eigenem Kanal.
+- Berechtigungsdialog beim Senden, automatischer Versand nach Freigabe und Links zu Android-Benachrichtigungseinstellungen bzw. Benachrichtigungszugriff.
+- Anzeige, ob Android die Testnachricht tatsächlich in seinen aktiven Benachrichtigungen führt; das ist noch kein Nachweis der Zustellung an die Uhr.
+- Neue Benachrichtigungs-ID pro Versand statt stiller Aktualisierung einer bestehenden Meldung; MessagingStyle und RemoteInput bleiben erhalten. Bestehende Kanal-Einstellungen werden respektiert.
+- FRITZ!Box-Client, Befehlsverarbeitung und verschlüsselte Speicherung unverändert.
+- Testreihenfolge: einfacher Test am Handy, einfacher Test an der Uhr, Nachricht mit Antwortfunktion, FRITZ TEST im Testmodus. Erst danach echte Schaltung.
+- Debug-APK kann anders signiert sein als die Vorgängerversion. Falls Android das Update verweigert, Daten nicht vorschnell löschen: Benutzername, AIN und Kennwort bereithalten; nach notwendiger Deinstallation erneut einrichten.
+
+## Wichtig: Status der ursprünglichen Version 0.1
 Dies ist **Quellcode**, keine gebaute oder signierte APK. Android SDK und Gradle waren in der Erstellungsumgebung nicht vorhanden. Die reine Java-Protokollklasse wurde separat im vorhandenen Java-21-Source-Modus überprüft: PBKDF2-Referenz und sieben Befehlsfälle bestanden. Der Referenzhash wurde unabhängig mit Python berechnet (die im AVM-PDF abgedruckte Zeichenfolge weist eine Abweichung auf). Die Android-App wurde nicht kompiliert und weder an einer echten FRITZ!Box noch an einer Uhr getestet. Der Android-RemoteInput-Weg ist dokumentiert; ob Gadgetbridge/Huawei bei einer Drittanbieter-Messaging-Benachrichtigung auch eine Rückantwort zulässt, muss zuerst geprüft werden. Keine bestehende Kopplung oder Zifferblätter löschen.
 
 ## Architektur
