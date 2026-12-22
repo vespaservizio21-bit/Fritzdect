@@ -22,8 +22,18 @@ public final class ReplyReceiver extends BroadcastReceiver {
         String answer=value.toString().replaceAll("[\\r\\n]+"," ");
         if(answer.length()>1000)answer=answer.substring(0,1000);
         SharedPreferences prefs=context.getSharedPreferences("backchannel",Context.MODE_PRIVATE);
+        String challenge=intent.getStringExtra("challenge");
+        String verdict="";
+        if(challenge!=null){
+            long now=android.os.SystemClock.elapsedRealtime();
+            String command=FritzSimulation.validate(answer,challenge,prefs.getString("challenge",""),now,prefs.getLong("issued",-1),prefs.getLong("expires",-1));
+            if(command!=null){
+                prefs.edit().remove("challenge").remove("issued").remove("expires").commit();
+                verdict=" | SIMULATION "+command+" akzeptiert; nichts geschaltet";
+            }else verdict=" | SIMULATION abgewiesen; nichts geschaltet";
+        }
         String line=new SimpleDateFormat("HH:mm:ss.SSS",Locale.GERMANY).format(new Date())+
-            " | Test "+intent.getStringExtra("run")+" | "+answer+"\n";
+            " | Test "+intent.getStringExtra("run")+" | "+answer+verdict+"\n";
         String history=prefs.getString("replies","")+line;
         if(history.length()>16000)history=history.substring(history.length()-12000);
         prefs.edit().putString("replies",history).apply();
