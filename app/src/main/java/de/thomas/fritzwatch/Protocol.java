@@ -14,12 +14,19 @@ final class Protocol {
     static Command parse(String raw) {
         if (raw == null) return Command.UNKNOWN;
         switch(raw.trim().toUpperCase(Locale.ROOT)) {
-            case "FRITZ TEST": return Command.TEST;
-            case "FRITZ EIN": return Command.ON;
-            case "FRITZ AUS": return Command.OFF;
-            case "FRITZ STATUS": return Command.STATUS;
+            case "TEST": case "FRITZ TEST": return Command.TEST;
+            case "EIN": case "FRITZ EIN": return Command.ON;
+            case "AUS": case "FRITZ AUS": return Command.OFF;
+            case "STATUS": case "FRITZ STATUS": return Command.STATUS;
             default: return Command.UNKNOWN;
         }
+    }
+    // Only explicit authenticated reply/button intents reach this decision.
+    static boolean mayInvoke(Command command, boolean menu, boolean live) {
+        return menu && live && (command == Command.ON || command == Command.OFF || command == Command.STATUS);
+    }
+    static boolean fresh(long start, long now) {
+        return start >= 0 && now >= start && now - start <= 120000;
     }
     static String response(String challenge, String password) throws Exception {
         if (challenge.startsWith("2$")) {

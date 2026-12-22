@@ -1,6 +1,19 @@
-# FRITZ Watch Bridge 0.4.0
+# FRITZ Watch Bridge 0.5.0
 
 Experimenteller Android-Companion für Huawei Watch GT 5 Pro (VLI-B29, 46 mm, HarmonyOS 6.0.0.32), FRITZ!Box 7590 und FRITZ!DECT 200. Kein HAP, keine Änderung der Uhren-Firmware, kein modifiziertes Gadgetbridge.
+
+## Neu in 0.5 – Rückkanal-Diagnose
+
+Bestätigt am echten Gerät: v0.4 PebbleKit-Direkttest kommt an, zeigt aber nur den Papierkorb. Diese API transportiert Text, keine RemoteInput-Aktionen. Der Antwortweg muss über die normale Android-Nachricht laufen und von Gadgetbridge und Huawei unterstützt werden.
+
+- Android-MessagingStyle mit RemoteInput und WearableExtender; kurze Antworten EIN, AUS, STATUS, TEST sowie die bisherigen FRITZ-Befehle werden strikt erkannt. In Gadgetbridge ggf. vier freie Schnellantworten einstellen und zur Uhr übertragen (siehe https://gadgetbridge.org/basics/features/calls-replies/). Keine vorhandenen Antworten überschreiben.
+- Separater Tastentest mit drei direkten Notification-Aktionen in normalen und Wearable-Aktionen. Falls Gadgetbridge/Uhr nur einfache Aktionen beherrscht, kann so die Rückrichtung geprüft werden.
+- Ein dedizierter Löschtest protokolliert ausschließlich den DeleteIntent dieser eigenen Benachrichtigung; weder Löschen noch normale Benachrichtigungen führen zu einem FRITZ-Aufruf. Auch Löschtest auf dem Handy kann den Status erzeugen: nur an der Uhr löschen, um den Pfad zu prüfen. Das ist keine live-Schaltoption.
+- Neue Menüs sind nur zwei Minuten und für genau einen Befehl gültig. Diagnosemenüs und im Testmodus erstellte Menüs sind nie schaltfähig. Speichern oder Deaktivieren entwertet den aktuellen Token. Antwort und Taste teilen die Einmal-Sperre. Rückmeldung läuft über den bekannten direkten Textkanal und öffnet kein neues Menü.
+- FRITZ!Box-Client, verschlüsselte Zugangsdaten, Kopplung und Spotify bleiben unverändert. Kein Eingriff in die Musiksteuerung und keine fremden App-Kennungen.
+- Huawei-GitHub-Spiegel: SendNotificationRequest übergibt Typ, Text und Quell-App, aber keine Reply-Aktionsliste an NotificationActionRequest; NotificationListener erkennt WearableExtender-Aktionen. Daher könnte die Huawei-Firmware bzw. der Huawei-Adapter die Schaltflächen weiterhin nicht anzeigen. Der aktuelle Codeberg-Stand war nicht abrufbar. Kamera, Find Phone, MediaSession und P2P werden nicht zweckentfremdet. Ohne nachgewiesenen Rückkanal bleibt Uhrsteuerung experimentell.
+
+Praxis: TEST-Modus speichern, Android-Antworttest senden, auf Handy antworten, nochmal senden und nur auf Uhr antworten. Danach Tastentest und Löschtest jeweils separat. Antwortstatus aktualisieren. Erst nach nachweisbarem EIN/AUS-Rückkanal ein LIVE-Menü mit ungefährlicher Lampe ausprobieren. Wenn nur Direkttest ankommt, bitte einen frischen Gadgetbridge-Log sowie Version und Ergebnis einer echten Chat-Schnellantwort mitteilen.
 
 ## Neu in 0.4 – zwei getrennte Zustellwege
 

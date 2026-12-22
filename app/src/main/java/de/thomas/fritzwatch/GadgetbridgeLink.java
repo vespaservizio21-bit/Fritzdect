@@ -14,10 +14,14 @@ final class GadgetbridgeLink {
     private static final String ACTION = "com.getpebble.action.SEND_NOTIFICATION";
 
     static void sendTest(Context c) throws Exception {
+        sendText(c,"FRITZ 0.5 – Direkttest","Gadgetbridge-Intent ohne Android-Nachricht. Keine Schaltung.");
+    }
+
+    static void sendText(Context c,String title,String body) throws Exception {
         c.getPackageManager().getPackageInfo(PACKAGE, 0);
         JSONObject message = new JSONObject();
-        message.put("title", "FRITZ 0.4 – Direkttest");
-        message.put("body", "Gadgetbridge-Intent ohne Android-Nachricht. Keine Schaltung.");
+        message.put("title", title);
+        message.put("body", body);
         Intent i = new Intent(ACTION).setPackage(PACKAGE)
                 .putExtra("sender", c.getPackageName())
                 .putExtra("messageType", "PEBBLE_ALERT")

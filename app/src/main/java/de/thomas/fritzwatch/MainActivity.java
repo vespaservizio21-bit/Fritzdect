@@ -28,7 +28,7 @@ public final class MainActivity extends Activity {
         int p=(int)(20*getResources().getDisplayMetrics().density);
         root.setPadding(p,p,p,p); scroll.addView(root); setContentView(scroll);
         TextView title=new TextView(this); title.setText("FRITZ!DECT 200"); title.setTextSize(26); root.addView(title);
-        label("Version 0.4 – Android- und Gadgetbridge-Diagnose. Spotify unverändert.");
+        label("Version 0.5 – Antwort, Tasten und Löschdiagnose. Spotify unverändert.");
         android.content.SharedPreferences cfg=Settings.prefs(this);
         user=field("FRITZ!Box-Benutzer",cfg.getString("user",""),InputType.TYPE_CLASS_TEXT);
         pass=field("Kennwort (leer = bisheriges behalten)","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -48,13 +48,21 @@ public final class MainActivity extends Activity {
         button("Testkanal einstellen",v->openNotificationSettings(WatchNotification.TEST_CHANNEL));
         button("Steuerungskanal einstellen",v->openNotificationSettings(WatchNotification.CHANNEL));
         button("Antworttest an Uhr senden (schaltet niemals)",v->
-            sendTest(false,true,"FRITZ TEST antworten. Kein Schaltvorgang."));
+            sendTest(false,true,"Antworte EIN, AUS, STATUS oder TEST. Diese Nachricht schaltet nie."));
         label("Letzte empfangene Antwort (Handy oder Uhr):");
         replyStatus=new TextView(this); root.addView(replyStatus);
         updateReplyStatus();
         button("Antwortstatus aktualisieren",v->updateReplyStatus());
-        button("Schaltmenü an Uhr senden",v->
-            sendTest(false,"Antwort: FRITZ EIN | FRITZ AUS | FRITZ STATUS"));
+        button("Schaltmenü an Uhr senden (2 Minuten)",v->
+            sendTest(false,"Antwort: EIN | AUS | STATUS. Einmalig, 2 Minuten."));
+        button("Tastentest EIN / AUS / STATUS (schaltet nie)",v->alternate(true,false));
+        button("Schaltmenü mit Tasten (2 Minuten)",v->alternate(false,false));
+        button("Löschtest (schaltet nie)",v->alternate(true,true));
+        button("Uhr-Schaltmenü deaktivieren",v->{
+            WatchNotification.disarm(this);
+            status.setText("Uhr-Schaltmenü deaktiviert.");
+        });
+        label("Nur eigene Meldung löschen; ein Löschereignis wird ausschließlich protokolliert. Keine andere Nachricht steuert FRITZ.");
         button("Android-Benachrichtigungen einstellen",v->openNotificationSettings(null));
         button("Benachrichtigungszugriff (Gadgetbridge)",v->{
             try { startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
@@ -82,7 +90,7 @@ public final class MainActivity extends Activity {
         status.setText("Test in 8 Sekunden. Jetzt Home drücken oder Display sperren. Bei Tiefschlaf kann Android den Versand verzögern.");
         pendingDelayed=()->{
             pendingDelayed=null;
-            postTest(true,false,"FRITZ 0.4: verzögerter Android-Test. Keine Schaltung.");
+            postTest(true,false,"FRITZ 0.5: verzögerter Android-Test. Keine Schaltung.");
         };
         delayHandler.postDelayed(pendingDelayed,8000);
     }
@@ -95,6 +103,13 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy(){
         if(pendingDelayed!=null) delayHandler.removeCallbacks(pendingDelayed);
         super.onDestroy();
+    }
+    private void alternate(boolean testOnly,boolean deletion){
+        String problem=WatchNotification.problem(this,deletion?WatchNotification.TEST_CHANNEL:WatchNotification.CHANNEL);
+        if(problem!=null){status.setText(problem+" Bitte Berechtigung erteilen, erneut testen.");openNotificationSettings(null);return;}
+        int id=deletion?WatchNotification.publishDeleteTest(this):
+            WatchNotification.publishButtons(this,testOnly?"Tastentest: EIN / AUS / STATUS. Schaltet nie.":"FRITZ EIN / AUS / STATUS – einmalig.",testOnly);
+        status.setText(id<0?"Meldung nicht erstellt.":"Android-Meldung erstellt, ID "+id+". Uhr prüfen; Zustellung nicht bestätigt.");
     }
     private void updateReplyStatus(){
         if(replyStatus==null) return;
@@ -163,6 +178,7 @@ public final class MainActivity extends Activity {
                 String actual=pw.isEmpty()?Settings.password(this):pw;
                 new FritzClient(u,actual,a);
             }
+            WatchNotification.disarm(this);
             Settings.save(this,u,pw,a,live.isChecked());
             pass.setText("");status.setText("Gespeichert: "+(live.isChecked()?"LIVE":"TEST"));
         }catch(Exception e){status.setText("Einstellungen ungültig oder konnten nicht gespeichert werden.");}
