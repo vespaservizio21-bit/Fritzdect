@@ -24,6 +24,16 @@ public final class PrivateImageProvider extends ContentProvider {
         return uri(context,file.getName());
     }
     @Override public boolean onCreate(){return true;}
+    static String auditText(Context c){return c.getSharedPreferences("picture-audit",0).getString("history","Noch kein Bildzugriff registriert.");}
+    private synchronized void audit(String event){
+        Context c=getContext(); if(c==null)return;
+        String caller=getCallingPackage();
+        if(caller==null)caller="UID "+android.os.Binder.getCallingUid();
+        String line=new java.text.SimpleDateFormat("HH:mm:ss.SSS",java.util.Locale.ROOT).format(new java.util.Date())+" "+event+" | "+caller+"\n";
+        String history=auditText(c)+"\n"+line;
+        if(history.length()>12000)history=history.substring(history.length()-10000);
+        c.getSharedPreferences("picture-audit",0).edit().putString("history",history).apply();
+    }
     private File resolve(Uri uri){
         if(uri.getPathSegments().size()!=1)throw new IllegalArgumentException("Invalid URI");
         String name=uri.getLastPathSegment();
@@ -33,11 +43,13 @@ public final class PrivateImageProvider extends ContentProvider {
     @Override public String getType(Uri uri){return resolve(uri).getName().endsWith(".jpg")?"image/jpeg":"image/png";}
     @Override public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
         if(!"r".equals(mode))throw new FileNotFoundException("read only");
-        return ParcelFileDescriptor.open(resolve(uri),ParcelFileDescriptor.MODE_READ_ONLY);
+        ParcelFileDescriptor fd=ParcelFileDescriptor.open(resolve(uri),ParcelFileDescriptor.MODE_READ_ONLY);
+        audit("openFile OK");return fd;
     }
     @Override public Cursor query(Uri uri,String[] projection,String selection,String[] selectionArgs,String sortOrder){
         File f=resolve(uri);
-        String[] columns=projection==null?new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE}:projection;
+        audit("query");
+        String[] columns=projection==null?new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE,"_data"}:projection;
         MatrixCursor cursor=new MatrixCursor(columns);
         if(f.isFile()){
             Object[] row=new Object[columns.length];
