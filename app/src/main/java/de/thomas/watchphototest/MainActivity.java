@@ -17,7 +17,8 @@ import java.util.*;
 public final class MainActivity extends Activity {
     private static final String CHANNEL="photo_test";
     private static final String ACTION="nodomain.freeyourgadget.gadgetbridge.command.DEBUG_SEND_NOTIFICATION";
-    private static final String[] PACKAGES={"nodomain.freeyourgadget.gadgetbridge","nodomain.freeyourgadget.gadgetbridge.nightly","nodomain.freeyourgadget.gadgetbridge.debug","nodomain.freeyourgadget.gadgetbridge.nightly_nopebble"};
+    private static final String HUAWEI_TEST="nodomain.freeyourgadget.gadgetbridge.huaweitest";
+    private static final String[] PACKAGES={HUAWEI_TEST,"nodomain.freeyourgadget.gadgetbridge","nodomain.freeyourgadget.gadgetbridge.nightly","nodomain.freeyourgadget.gadgetbridge.debug","nodomain.freeyourgadget.gadgetbridge.nightly_nopebble"};
     private static final int PICK=42, PERMISSION=43, TEXT_ID=101, PHOTO_ID=102, REPLY_ID=103, MESSAGE_PHOTO_ID=104, FRITZ_ID=105;
     private static final int[] DIMENSIONS={128,240,320};
     private Bitmap photo;
@@ -40,7 +41,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         NotificationManager nm=getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Uhren-Fototest 0.4",NotificationManager.IMPORTANCE_HIGH));
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Uhren-Fototest 0.5",NotificationManager.IMPORTANCE_HIGH));
         ScrollView scroll=new ScrollView(this);
         LinearLayout root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -51,7 +52,7 @@ public final class MainActivity extends Activity {
             root.setPadding(p+a.left,p+a.top,p+a.right,p+a.bottom); return insets;
         });
         scroll.addView(root); setContentView(scroll);
-        TextView title=new TextView(this); title.setText("Watch Photo Test 0.4"); title.setTextSize(25); root.addView(title);
+        TextView title=new TextView(this); title.setText("Watch Photo Test 0.5"); title.setTextSize(25); root.addView(title);
         label(root,"Gadgetbridge muss laufen, die Uhr verbunden sein und Einstellungen → Intent-API → Debug-Befehle erlauben. Nach dem Test Debug-Befehle wieder deaktivieren.");
         label(root,"Gadgetbridge-Version");
         targets=new Spinner(this); refreshPackages(); root.addView(targets);
@@ -60,7 +61,7 @@ public final class MainActivity extends Activity {
             Intent i=getPackageManager().getLaunchIntentForPackage(pkg);
             if(i!=null)startActivity(i);else record("Gadgetbridge konnte nicht geöffnet werden.");
         });
-        sms=new android.widget.CheckBox(this); sms.setText("SMS-Format (nur Direkt-Sendetest; nicht antworten)"); sms.setChecked(true); root.addView(sms);
+        sms=new android.widget.CheckBox(this); sms.setText("SMS-Format (Huawei-Test: nur Diagnose, kein SMS-Versand)"); sms.setChecked(true); root.addView(sms);
         Button directText=button(root,"1. DIREKTEN TEXT-TEST SENDEN"); directText.setOnClickListener(v->sendDirect(null));
         Button pick=button(root,"2. FOTO AUSWÄHLEN"); pick.setOnClickListener(v->{
             Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("image/*"); startActivityForResult(i,PICK);
@@ -89,7 +90,7 @@ public final class MainActivity extends Activity {
         messagePhoto=button(root,"4. Foto als Chat-Nachricht (privater URI)"); messagePhoto.setEnabled(false); messagePhoto.setOnClickListener(v->requestSend(MESSAGE_PHOTO_ID));
         button(root,"5. ANTWORT-TEST (kein SMS-Versand)").setOnClickListener(v->requestSend(REPLY_ID));
         button(root,"6. FRITZ SIMULATION (keine Schaltung)").setOnClickListener(v->requestSend(FRITZ_ID));
-        label(root,"Auf der Uhr die Antwortfunktion der Android-Testnachricht verwenden. Nicht auf den direkten SMS-Test antworten.");
+        label(root,"Bei Huawei-Testversion: direkte Antwort wird nur im Gadgetbridge-Log erfasst. Android-Antwort-Test nutzt RemoteInput; kein SMS-Versand. Bei Original-Gadgetbridge nicht auf Direkt-SMS antworten.");
         replies=new TextView(this); replies.setTextIsSelectable(true); root.addView(replies); refreshReplies();
         button(root,"Antwortprotokoll leeren").setOnClickListener(v->getSharedPreferences("backchannel",0).edit().remove("replies").apply());
         getSharedPreferences("backchannel",0).registerOnSharedPreferenceChangeListener(replyListener);
@@ -105,7 +106,7 @@ public final class MainActivity extends Activity {
             Toast.makeText(this,"Protokoll kopiert",Toast.LENGTH_SHORT).show();
         });
         button(root,"Protokoll leeren").setOnClickListener(v->{trace.setLength(0);log.setText("");record("Protokoll neu gestartet.");});
-        record("Version 0.4 | Android "+Build.VERSION.RELEASE+" API "+Build.VERSION.SDK_INT+" | Gadgetbridge-Pakete: "+installed.size());
+        record("Version 0.5 | Android "+Build.VERSION.RELEASE+" API "+Build.VERSION.SDK_INT+" | Gadgetbridge-Pakete: "+installed.size());
         record("Direktbefehle wirken nur bei laufender Gadgetbridge-Verbindung und erlaubten Debug-Befehlen.");
     }
     private void label(LinearLayout root,String text){TextView t=new TextView(this);t.setText(text);root.addView(t);}
@@ -138,10 +139,14 @@ public final class MainActivity extends Activity {
         i.putExtra("sender","Watch Photo Test");
         i.putExtra("phoneNumber",""); i.putExtra("subject",path==null?"Text-Test":"Foto-Test");
         i.putExtra("body",(path==null?"Direkter Text-Test ":"Direkter Foto-Test ")+suffix);
-        if(path!=null)i.putExtra("picturePath",path);
+        if(path!=null && path.startsWith("content:")){
+            Uri uri=Uri.parse(path);
+            i.setData(uri).setClipData(ClipData.newRawUri("Testbild",uri));
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        }else if(path!=null)i.putExtra("picturePath",path);
         try{
             sendBroadcast(i);
-            record("Intent an "+pkg+" übergeben | "+(useSms?"GENERIC_SMS":"UNKNOWN")+" | "+(path==null?"Text":"Foto-Dateipfad")+" | keine Empfänger-/Uhrbestätigung.");
+            record("Intent an "+pkg+" übergeben | "+(useSms?"GENERIC_SMS":"UNKNOWN")+" | "+(path==null?"Text":path.startsWith("content:")?"Foto-URI mit Lesegrant":"Foto-Dateipfad")+" | keine Empfänger-/Uhrbestätigung.");
         }catch(RuntimeException e){record("Intent fehlgeschlagen: "+e.getClass().getSimpleName());}
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
@@ -171,6 +176,15 @@ public final class MainActivity extends Activity {
         if(photo==null||loading||sending)return;
         if(Build.VERSION.SDK_INT<29){record("Direkter Bildexport benötigt Android 10 oder neuer.");return;}
         String pkg=target();if(pkg==null){record("Kein Gadgetbridge-Paket gefunden.");return;}
+        if(HUAWEI_TEST.equals(pkg)){
+            try{
+                Uri uri=PrivateImageProvider.save(this,photo,formats.getSelectedItemPosition()==1);
+                grantUriPermission(pkg,uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                record("Privater Foto-URI für Huawei-Testversion freigegeben.");
+                dispatch(pkg,uri.toString(),sms.isChecked());
+            }catch(Exception e){record("URI-Test fehlgeschlagen: "+e.getClass().getSimpleName());}
+            return;
+        }
         if(Build.VERSION.SDK_INT>=33&&getPackageManager().checkPermission("android.permission.READ_MEDIA_IMAGES",pkg)!=PackageManager.PERMISSION_GRANTED){record("Direkter Dateipfad nicht empfohlen: Gadgetbridge hat keinen vollständigen Fotozugriff. Verwende zuerst den Android-Bildtest oder privaten Chat-URI.");}
         new AlertDialog.Builder(this).setTitle("Testbild freigeben?")
             .setMessage("Eine verkleinerte Kopie wird im Album Pictures/WatchPhotoTest gespeichert. Andere Apps mit Medienzugriff könnten sie lesen. Nutze zunächst ein unkritisches Testbild. Du kannst die Testkopien später hier löschen. Android kann Gadgetbridge den Dateizugriff verweigern.")

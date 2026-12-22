@@ -3,11 +3,11 @@ android {
  namespace 'de.thomas.watchphototest'
  compileSdk 35
  defaultConfig {
-  applicationId 'de.thomas.watchphototest.v4'
+  applicationId 'de.thomas.watchphototest.v5'
   minSdk 30
   targetSdk 35
-  versionCode 4
-  versionName '0.4.0'
+  versionCode 5
+  versionName '0.5.0'
  }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

@@ -1,0 +1,799 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 827abb5..f992cdc 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -76,10 +76,10 @@ android {
+         minSdk = 24
+         targetSdk = 35
+         manifestPlaceholders["oauthRedirectScheme"] = "nodomain.freeyourgadget.gadgetbridge"
+-        applicationId = "nodomain.freeyourgadget.gadgetbridge"
++        applicationId = "nodomain.freeyourgadget.gadgetbridge.huaweitest"
+         // Note: always bump BOTH versionCode and versionName!
+-        versionName = "2026.12.0"
+-        versionCode = 258
++        versionName = "2026.12.0-huaweitest01"
++        versionCode = 259
+         buildConfigField("boolean", "INTERNET_ACCESS", "false")
+     }
+ 
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/debug/NotificationsDebugFragment.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/debug/NotificationsDebugFragment.kt
+index 2aefb98..d2960e5 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/debug/NotificationsDebugFragment.kt
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/debug/NotificationsDebugFragment.kt
+@@ -24,6 +24,8 @@ import nodomain.freeyourgadget.gadgetbridge.GBApplication
+ import nodomain.freeyourgadget.gadgetbridge.R
+ import nodomain.freeyourgadget.gadgetbridge.model.NotificationSpec
+ import nodomain.freeyourgadget.gadgetbridge.model.NotificationType
++import nodomain.freeyourgadget.gadgetbridge.model.DeviceType
++import nodomain.freeyourgadget.gadgetbridge.service.devices.huawei.HuaweiNotificationTest
+ import nodomain.freeyourgadget.gadgetbridge.util.GB
+ import org.slf4j.Logger
+ import org.slf4j.LoggerFactory
+@@ -47,6 +49,8 @@ class NotificationsDebugFragment : AbstractDebugFragment() {
+         setPreferencesFromResource(R.xml.debug_preferences_notifications, null)
+ 
+         onClick(PREF_DEBUG_NOTIFICATIONS_SEND) { sendNotificationSpec() }
++        onClick("pref_huawei_photo_test") { sendHuaweiDiagnostic(true) }
++        onClick("pref_huawei_reply_test") { sendHuaweiDiagnostic(false) }
+         onClick(PREF_DEBUG_PEBBLEKIT_NOTIFICATION) { testPebbleKitNotification() }
+         onClick(PREF_DEBUG_CREATE_TEST_NOTIFICATION) { createTestNotification() }
+         onClick(PREF_DEBUG_NOTIFICATIONS_RESET) { resetPreferences() }
+@@ -139,6 +143,26 @@ class NotificationsDebugFragment : AbstractDebugFragment() {
+         }
+     }
+ 
++    private fun sendHuaweiDiagnostic(withPicture: Boolean) {
++        runOnDebugDevices("Huawei GT 5 Pro Test") { device ->
++            if (device.type != DeviceType.HUAWEIWATCHGT5) {
++                GB.toast("Huawei GT 5 / GT 5 Pro erforderlich", Toast.LENGTH_SHORT, GB.ERROR)
++                return@runOnDebugDevices
++            }
++            val spec = NotificationSpec(
++                key = HuaweiNotificationTest.newKey(),
++                sender = "Huawei Test",
++                title = "Huawei Test",
++                body = if (withPicture) "Bildtest – keine Schaltung" else "Antwort TEST oder Emoji – keine Schaltung",
++                type = NotificationType.GENERIC_SMS,
++                sourceName = "Huawei Test",
++                picturePath = if (withPicture) getTestPicture()?.absolutePath else null
++            )
++            GBApplication.deviceService(device).onNotification(spec)
++            GB.toast("Test gesendet; Ergebnis auf der Uhr und im Log prüfen", Toast.LENGTH_SHORT, GB.INFO)
++        }
++    }
++
+     private fun resetPreferences() {
+         preferenceScreen.removeAll()
+ 
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/contentprovider/PebbleContentProvider.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/contentprovider/PebbleContentProvider.java
+index 99915eb..578dfd6 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/contentprovider/PebbleContentProvider.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/contentprovider/PebbleContentProvider.java
+@@ -29,6 +29,7 @@ import java.util.Comparator;
+ import java.util.Optional;
+ 
+ import nodomain.freeyourgadget.gadgetbridge.GBApplication;
++import nodomain.freeyourgadget.gadgetbridge.R;
+ import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice;
+ import nodomain.freeyourgadget.gadgetbridge.model.DeviceType;
+ import nodomain.freeyourgadget.gadgetbridge.util.preferences.DevicePrefs;
+@@ -46,9 +47,6 @@ public class PebbleContentProvider extends ContentProvider {
+     // this is only needed for the MatrixCursor constructor
+     public static final String[] columnNames = new String[]{"0", "1", "2", "3", "4", "5", "6"};
+ 
+-    static final String PROVIDER_NAME = "com.getpebble.android.provider";
+-    static final String URL = "content://" + PROVIDER_NAME + "/state";
+-    static final Uri CONTENT_URI = Uri.parse(URL);
+ 
+     @Override
+     public boolean onCreate() {
+@@ -57,7 +55,7 @@ public class PebbleContentProvider extends ContentProvider {
+ 
+     @Override
+     public Cursor query(@NonNull Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
+-        if (uri.equals(CONTENT_URI)) {
++        if (getContext() != null && uri.equals(Uri.parse("content://" + getContext().getString(R.string.pebble_content_provider) + "/state"))) {
+             MatrixCursor mc = new MatrixCursor(columnNames);
+             int connected = 0;
+             int pebbleKit = 0;
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiver.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiver.java
+index e5931c2..49a43a2 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiver.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/IntentApiReceiver.java
+@@ -24,6 +24,7 @@ import android.content.Intent;
+ import android.content.IntentFilter;
+ import android.content.SharedPreferences;
+ import android.os.Bundle;
++import android.net.Uri;
+ import android.os.Parcelable;
+ 
+ import androidx.annotation.NonNull;
+@@ -62,6 +63,8 @@ import nodomain.freeyourgadget.gadgetbridge.model.RecordedDataTypes;
+ import nodomain.freeyourgadget.gadgetbridge.util.BundleUtils;
+ import nodomain.freeyourgadget.gadgetbridge.util.FileUtils;
+ import nodomain.freeyourgadget.gadgetbridge.util.Prefs;
++import nodomain.freeyourgadget.gadgetbridge.util.NotificationPictureUtils;
++import nodomain.freeyourgadget.gadgetbridge.service.devices.huawei.HuaweiNotificationTest;
+ import nodomain.freeyourgadget.gadgetbridge.util.backup.PeriodicZipExporter;
+ 
+ public class IntentApiReceiver extends BroadcastReceiver {
+@@ -199,10 +202,9 @@ public class IntentApiReceiver extends BroadcastReceiver {
+                 if (notificationSpec.getSender() == null) {
+                     notificationSpec.setSender("DEBUG Sender");
+                 }
+-                notificationSpec.setPhoneNumber(intent.getStringExtra("phoneNumber"));
+-                if (notificationSpec.getPhoneNumber() == null) {
+-                    notificationSpec.setPhoneNumber("DEBUG PhoneNumber");
+-                }
++                // Debug messages are not real SMS and must never route to a phone number.
++                notificationSpec.setKey(HuaweiNotificationTest.newKey());
++                notificationSpec.setPhoneNumber(null);
+                 notificationSpec.setSubject(intent.getStringExtra("subject"));
+                 if (notificationSpec.getSubject() == null) {
+                     notificationSpec.setSubject("DEBUG Subject");
+@@ -228,13 +230,39 @@ public class IntentApiReceiver extends BroadcastReceiver {
+                         .loadLabel(context.getPackageManager())
+                         .toString());
+                 notificationSpec.setAttachedActions(new ArrayList<>());
+-                notificationSpec.setPicturePath(intent.getStringExtra("picturePath"));
+-                if (notificationSpec.getType() == NotificationType.GENERIC_SMS) {
+-                    // REPLY action
+-                    NotificationSpec.Action replyAction = new NotificationSpec.Action();
+-                    replyAction.setTitle(context.getString(R.string._pebble_watch_reply));
+-                    replyAction.setType(NotificationSpec.Action.TYPE_SYNTHETIC_REPLY_PHONENR);
+-                    notificationSpec.getAttachedActions().add(replyAction);
++                // Copy a granted URI before the broadcast's temporary permission expires.
++                final Uri pictureUri = intent.getData();
++                if (pictureUri != null && "content".equals(pictureUri.getScheme())) {
++                    try {
++                        final File dir = new File(context.getCacheDir(), "huawei-debug-pictures");
++                        if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("cache directory");
++                        final File[] old = dir.listFiles();
++                        if (old != null) {
++                            for (File file : old) {
++                                if (file.lastModified() < System.currentTimeMillis() - 24 * 60 * 60 * 1000L) file.delete();
++                            }
++                            if (old.length >= 32) {
++                                java.util.Arrays.sort(old, java.util.Comparator.comparingLong(File::lastModified));
++                                for (int i = 0; i <= old.length - 32; i++) old[i].delete();
++                            }
++                        }
++                        final File file = File.createTempFile("photo-", ".png", dir);
++                        if (NotificationPictureUtils.cacheUri(context.getContentResolver(), pictureUri, file)) {
++                            notificationSpec.setPicturePath(file.getAbsolutePath());
++                            LOG.info("Debug notification picture copied from URI");
++                        } else {
++                            file.delete();
++                            LOG.warn("Debug notification picture URI could not be decoded");
++                        }
++                    } catch (Exception e) {
++                        LOG.warn("Debug notification picture URI unavailable: {}", e.getClass().getSimpleName());
++                    }
++                } else {
++                    final String picturePath = intent.getStringExtra("picturePath");
++                    // Legacy readable photo path; URI strings should be sent as Intent data with a grant.
++                    if (picturePath != null && !picturePath.startsWith("content:")) {
++                        notificationSpec.setPicturePath(picturePath);
++                    }
+                 }
+ 
+                 DeviceService deviceService = getDeviceService(intent);
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java
+index b896fe9..75ef3ce 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/externalevents/NotificationListener.java
+@@ -30,13 +30,10 @@ import android.app.NotificationManager;
+ import android.app.PendingIntent;
+ import android.app.Person;
+ import android.content.BroadcastReceiver;
+-import android.content.ContentResolver;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.IntentFilter;
+-import android.database.Cursor;
+ import android.graphics.Bitmap;
+-import android.graphics.BitmapFactory;
+ import android.graphics.drawable.Icon;
+ import android.media.MediaMetadata;
+ import android.media.session.MediaController;
+@@ -48,7 +45,6 @@ import android.os.Handler;
+ import android.os.PowerManager;
+ import android.os.Process;
+ import android.os.UserHandle;
+-import android.provider.MediaStore;
+ import android.service.notification.NotificationListenerService;
+ import android.service.notification.StatusBarNotification;
+ 
+@@ -65,7 +61,6 @@ import org.slf4j.LoggerFactory;
+ 
+ import java.io.File;
+ import java.io.FileOutputStream;
+-import java.io.InputStream;
+ import java.time.LocalTime;
+ import java.util.ArrayList;
+ import java.util.HashMap;
+@@ -96,6 +91,7 @@ import nodomain.freeyourgadget.gadgetbridge.util.GBPrefs;
+ import nodomain.freeyourgadget.gadgetbridge.util.LimitedQueue;
+ import nodomain.freeyourgadget.gadgetbridge.util.MediaManager;
+ import nodomain.freeyourgadget.gadgetbridge.util.NotificationUtils;
++import nodomain.freeyourgadget.gadgetbridge.util.NotificationPictureUtils;
+ import nodomain.freeyourgadget.gadgetbridge.util.Prefs;
+ 
+ public class NotificationListener extends NotificationListenerService {
+@@ -868,56 +864,63 @@ public class NotificationListener extends NotificationListenerService {
+                     notificationSpec.setConversationBody(sanitizeUnicode(messageText.toString()));
+                 }
+                 if (supportedPictureMimeTypes.contains(lastMessage.getDataMimeType()) && lastMessage.getDataUri() != null) {
+-                    ContentResolver contentResolver = getContentResolver();
+-
+-                    // Attempt to get the direct path
+-                    try (Cursor cursor = contentResolver.query(lastMessage.getDataUri(), null, null, null, null)) {
+-                        if (cursor != null && cursor.moveToFirst()) {
+-                            int dataIndex = cursor.getColumnIndex(MediaStore.Images.Media.DATA);
+-                            if (dataIndex >= 0) {
+-                                notificationSpec.setPicturePath(cursor.getString(dataIndex));
+-                            }
++                    // Prefer a granted content URI to MediaStore's deprecated _data path.
++                    final File pictureFile = new File(this.notificationPictureCacheDirectory,
++                            String.valueOf(notificationSpec.getId()));
++                    try {
++                        if (NotificationPictureUtils.cacheUri(getContentResolver(), lastMessage.getDataUri(), pictureFile)) {
++                            notificationSpec.setPicturePath(pictureFile.getAbsolutePath());
++                            LOG.info("Notification picture copied from granted URI");
++                        } else {
++                            LOG.warn("Notification picture URI could not be decoded");
+                         }
+                     } catch (Exception e) {
+-                        LOG.error("Failed to get notification picture path", e);
++                        LOG.warn("Notification picture URI unavailable: {}", e.getClass().getSimpleName());
+                     }
++                }
++            }
++        }
+ 
+-                    // Fallback - attempt to open the URI and copy it to cache
+-                    if (notificationSpec.getPicturePath() == null) {
+-                        Bitmap bmp = null;
+-                        try (InputStream inputStream = contentResolver.openInputStream(lastMessage.getDataUri())) {
+-                            bmp = BitmapFactory.decodeStream(inputStream);
+-                            if (bmp != null) {
+-                                final File pictureFile = new File(this.notificationPictureCacheDirectory, String.valueOf(notificationSpec.getId()));
+-                                try (FileOutputStream fos = new FileOutputStream(pictureFile)) {
+-                                    bmp.compress(Bitmap.CompressFormat.PNG, 100, fos);
+-                                    notificationSpec.setPicturePath(pictureFile.getAbsolutePath());
+-                                }
+-                            }
+-                        } catch (Exception e) {
+-                            LOG.error("Failed to load picture from data uri to cache: ", e);
+-                        } finally {
+-                            if (bmp != null) {
+-                                bmp.recycle();
++        if (notificationSpec.getPicturePath() == null) {
++            final Object picture = extras.get(NotificationCompat.EXTRA_PICTURE);
++            Bitmap bmp = picture instanceof Bitmap ? (Bitmap) picture : null;
++            if (bmp == null && android.os.Build.VERSION.SDK_INT >= 31) {
++                final Object icon = extras.get("android.pictureIcon");
++                if (icon instanceof android.graphics.drawable.Icon) {
++                    try {
++                        final android.graphics.drawable.Icon imageIcon = (android.graphics.drawable.Icon) icon;
++                        if (imageIcon.getType() == android.graphics.drawable.Icon.TYPE_BITMAP ||
++                                imageIcon.getType() == android.graphics.drawable.Icon.TYPE_ADAPTIVE_BITMAP) {
++                            final android.graphics.drawable.Drawable drawable = imageIcon.loadDrawable(this);
++                            if (drawable instanceof android.graphics.drawable.BitmapDrawable) {
++                                bmp = ((android.graphics.drawable.BitmapDrawable) drawable).getBitmap();
+                             }
+                         }
++                    } catch (RuntimeException e) {
++                        LOG.warn("Notification picture icon unavailable");
+                     }
+                 }
+             }
+-        }
+-
+-        if (notificationSpec.getPicturePath() == null && extras.containsKey(NotificationCompat.EXTRA_PICTURE)) {
+-            final Bitmap bmp = (Bitmap) extras.get(NotificationCompat.EXTRA_PICTURE);
+             if (bmp != null) {
+-                File pictureFile = new File(this.notificationPictureCacheDirectory, String.valueOf(notificationSpec.getId()));
+-
+-                try (FileOutputStream fos = new FileOutputStream(pictureFile)) {
+-                    bmp.compress(Bitmap.CompressFormat.PNG, 100, fos);
+-                    notificationSpec.setPicturePath(pictureFile.getAbsolutePath());
++                final File pictureFile = new File(this.notificationPictureCacheDirectory, String.valueOf(notificationSpec.getId()));
++                Bitmap scaled = bmp;
++                try {
++                    final int edge = Math.max(bmp.getWidth(), bmp.getHeight());
++                    if (edge > NotificationPictureUtils.MAX_EDGE) {
++                        scaled = Bitmap.createScaledBitmap(bmp,
++                                Math.max(1, bmp.getWidth() * NotificationPictureUtils.MAX_EDGE / edge),
++                                Math.max(1, bmp.getHeight() * NotificationPictureUtils.MAX_EDGE / edge), true);
++                    }
++                    try (FileOutputStream fos = new FileOutputStream(pictureFile)) {
++                        if (scaled.compress(Bitmap.CompressFormat.PNG, 100, fos)) {
++                            notificationSpec.setPicturePath(pictureFile.getAbsolutePath());
++                        }
++                    }
+                 } catch (Exception e) {
+-                    LOG.error("Failed to save picture to notification cache: {}", e.getMessage());
++                    LOG.warn("Failed to save notification picture: {}", e.getClass().getSimpleName());
+                 } finally {
+-                    bmp.recycle();
++                    if (scaled != bmp) scaled.recycle();
++                    if (notificationSpec.getPicturePath() == null) pictureFile.delete();
+                 }
+             }
+         }
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/HuaweiNotificationTest.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/HuaweiNotificationTest.java
+new file mode 100644
+index 0000000..5abe424
+--- /dev/null
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/HuaweiNotificationTest.java
+@@ -0,0 +1,25 @@
++package nodomain.freeyourgadget.gadgetbridge.service.devices.huawei;
++
++import java.util.UUID;
++
++/** Synthetic reply routing key; never passed to SMS or Android notification actions. */
++public final class HuaweiNotificationTest {
++    private static final String PREFIX = "gb-huawei-test:";
++    private HuaweiNotificationTest() {}
++    public static String newKey() { return PREFIX + UUID.randomUUID(); }
++    public static boolean isTestKey(String key) { if (key == null || !key.startsWith(PREFIX)) return false;
++        try {
++            return UUID.fromString(key.substring(PREFIX.length())).toString().equals(key.substring(PREFIX.length()));
++        } catch (IllegalArgumentException e) {
++            return false;
++        } }
++    /** A Huawei reply is accepted only with an exact nonempty key and recognized reply type. */
++    public static boolean matches(int replyType, String replyKey, String notificationKey,
++                                  boolean sms, String phoneNumber) {
++        if (replyKey == null || replyKey.isEmpty() || (replyType != 1 && replyType != 2)) return false;
++        if (isTestKey(notificationKey)) return replyKey.equals(notificationKey);
++        return replyType == 1
++                ? sms && replyKey.equals(phoneNumber)
++                : replyKey.equals(notificationKey);
++    }
++}
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/HuaweiNotificationsManager.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/HuaweiNotificationsManager.java
+index 8bb7f06..ce39ecc 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/HuaweiNotificationsManager.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/HuaweiNotificationsManager.java
+@@ -45,9 +45,9 @@ public class HuaweiNotificationsManager {
+         this.support = support;
+     }
+ 
+-    private void addNotificationToCache(NotificationSpec notificationSpec) {
++    private synchronized void addNotificationToCache(NotificationSpec notificationSpec) {
+         // TODO: rewrite this
+-        if (notificationSpecCache.size() > 10)
++        if (notificationSpecCache.size() >= 16)
+             notificationSpecCache.poll();
+ 
+         Iterator<NotificationSpec> iterator = notificationSpecCache.iterator();
+@@ -87,7 +87,7 @@ public class HuaweiNotificationsManager {
+         }
+     }
+ 
+-    public void onDeleteNotification(int id) {
++    public synchronized void onDeleteNotification(int id) {
+         if (!support.getDeviceState().supportsNotificationsRepeatedNotify() && !support.getDeviceState().supportsNotificationsRemoveSingle()) {
+             LOG.info("Delete notification is not supported");
+             return;
+@@ -120,58 +120,72 @@ public class HuaweiNotificationsManager {
+         }
+     }
+ 
+-    void onReplyResponse(Notifications.NotificationReply.ReplyResponse response) {
+-        LOG.info(" KEY: {}, Text: {}", response.key, response.text);
++    synchronized void onReplyResponse(Notifications.NotificationReply.ReplyResponse response) {
++        LOG.info("Huawei reply: type={}, hasKey={}, hasText={}", response.type,
++                !TextUtils.isEmpty(response.key), !TextUtils.isEmpty(response.text));
+         if(!this.support.getDeviceState().supportsNotificationsReplyActions()) {
+             LOG.info("Reply is not supported");
+             return;
+         }
+         if (TextUtils.isEmpty(response.key) || TextUtils.isEmpty(response.text)) {
+-            LOG.info("Reply is empty");
++            LOG.warn("Huawei reply without key or text; ignored (no action or SMS)");
+             return;
+         }
+ 
+         NotificationSpec notificationSpec = null;
+-        if(response.type == 1) { // generic SMS notification reply. Find by phone number
+-            for (NotificationSpec spec : notificationSpecCache) {
+-                if (spec.getPhoneNumber().equals(response.key)) {
+-                    notificationSpec = spec;
+-                    break;
+-                }
+-            }
+-        } else if(response.type == 2) {
+-            for (NotificationSpec spec : notificationSpecCache) {
+-                if (getNotificationKey(spec).equals(response.key)) {
+-                    notificationSpec = spec;
+-                    break;
+-                }
+-            }
+-        } else {
++        if (response.type != 1 && response.type != 2) {
+             LOG.info("Reply type {} is not supported", response.type);
+             return;
+         }
++        for (NotificationSpec spec : notificationSpecCache) {
++            final boolean matches = HuaweiNotificationTest.matches(response.type, response.key,
++                    getNotificationKey(spec), spec.getType() == NotificationType.GENERIC_SMS, spec.getPhoneNumber());
++            if (!matches) continue;
++            if (notificationSpec != null) {
++                LOG.warn("Ambiguous reply key; ignored");
++                return;
++            }
++            notificationSpec = spec;
++        }
+         if (notificationSpec == null) {
+-            LOG.info("Notification for reply is not found");
++            LOG.info("Notification for reply is not found; ignored");
++            return;
++        }
++        if (HuaweiNotificationTest.isTestKey(notificationSpec.getKey())) {
++            // Diagnostics may display the reply, but MUST NOT reach SMSManager or FRITZ RemoteInput.
++            LOG.info("Huawei diagnostic reply received: {}", response.text);
++            if (response.type == 1) {
++                try {
++                    new SendSMSReplyAck(this.support, (byte) 0xff).doPerform();
++                } catch (IOException e) {
++                    LOG.warn("Diagnostic reply ACK failed", e);
++                }
++            }
+             return;
+         }
+         final GBDeviceEventNotificationControl deviceEvtNotificationControl = new GBDeviceEventNotificationControl();
+         deviceEvtNotificationControl.handle = notificationSpec.getId();
+         deviceEvtNotificationControl.event = GBDeviceEventNotificationControl.Event.REPLY;
+         deviceEvtNotificationControl.reply = response.text;
+-        if (notificationSpec.getType().equals(NotificationType.GENERIC_PHONE) ||
+-                (notificationSpec.getType().equals(NotificationType.GENERIC_SMS) && notificationSpec.getPhoneNumber() != null)) {
++        if (response.type == 1 && notificationSpec.getType() == NotificationType.GENERIC_SMS && !TextUtils.isEmpty(notificationSpec.getPhoneNumber())) {
+             deviceEvtNotificationControl.phoneNumber = notificationSpec.getPhoneNumber();
+         } else {
+             final boolean hasActions = (null != notificationSpec.getAttachedActions() && !notificationSpec.getAttachedActions().isEmpty());
++            boolean matchedAction = false;
+             if (hasActions) {
+                 for (int i = 0; i < notificationSpec.getAttachedActions().size(); i++) {
+                     final NotificationSpec.Action action = notificationSpec.getAttachedActions().get(i);
+-                    if (action.isReply()) {
++                    if (action != null && action.isReply() && action.getHandle() != 0) {
++                        matchedAction = true;
+                         deviceEvtNotificationControl.handle = action.getHandle(); //handle of wearable action is needed
+                         break;
+                     }
+                 }
+             }
++            if (!matchedAction) {
++                LOG.warn("No reply action for notification key; ignored");
++                return;
++            }
+         }
+         this.support.evaluateGBDeviceEvent(deviceEvtNotificationControl);
+         if(response.type == 1) {
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/datasync/HuaweiDataSyncNotificationPictures.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/datasync/HuaweiDataSyncNotificationPictures.java
+index 518ff13..d35c993 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/datasync/HuaweiDataSyncNotificationPictures.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/datasync/HuaweiDataSyncNotificationPictures.java
+@@ -2,7 +2,6 @@ package nodomain.freeyourgadget.gadgetbridge.service.devices.huawei.datasync;
+ 
+ import android.content.SharedPreferences;
+ import android.graphics.Bitmap;
+-import android.graphics.BitmapFactory;
+ import android.graphics.Color;
+ import android.text.TextUtils;
+ 
+@@ -14,7 +13,6 @@ import org.slf4j.LoggerFactory;
+ import java.io.IOException;
+ import java.nio.ByteBuffer;
+ import java.nio.ByteOrder;
+-import java.nio.charset.StandardCharsets;
+ import java.util.Arrays;
+ 
+ 
+@@ -24,6 +22,7 @@ import nodomain.freeyourgadget.gadgetbridge.service.devices.huawei.HuaweiUploadM
+ import nodomain.freeyourgadget.gadgetbridge.service.devices.huawei.requests.SendFileUploadInfo;
+ import nodomain.freeyourgadget.gadgetbridge.util.GB;
+ import nodomain.freeyourgadget.gadgetbridge.util.LimitedQueue;
++import nodomain.freeyourgadget.gadgetbridge.util.NotificationPictureUtils;
+ 
+ public class HuaweiDataSyncNotificationPictures implements HuaweiDataSyncCommon.DataCallback {
+     private final Logger LOG = LoggerFactory.getLogger(HuaweiDataSyncNotificationPictures.class);
+@@ -33,10 +32,10 @@ public class HuaweiDataSyncNotificationPictures implements HuaweiDataSyncCommon.
+     public static final String SRC_PKG_NAME = "hw.unitedevice.notify.picture";
+     public static final String PKG_NAME = "hw.watch.notify.picture";
+ 
+-    private int picWidth = 0;
+-    private int picNum = 0;
++    private volatile int picWidth = 0;
++    private volatile int picNum = 0;
+ 
+-    private final LimitedQueue<String, String> pictures = new LimitedQueue<>(16);
++    private final LimitedQueue<String, byte[]> pictures = new LimitedQueue<>(16);
+ 
+     private String getFileName() {
+         //NOTE: persist current index between reconnections and restarts. Watch behaviour.
+@@ -53,9 +52,16 @@ public class HuaweiDataSyncNotificationPictures implements HuaweiDataSyncCommon.
+         return "pic" + currNum + ".bin";
+     }
+ 
+-    public String getNameForPath(String path) {
++    public synchronized String getNameForPath(String path) {
++        // Snapshot the converted bytes while URI/file access is still valid. The watch requests them later.
++        final byte[] data = prepareImageToSend(path);
++        if (data == null || data.length == 0) {
++            LOG.warn("Notification picture unavailable; no picture advertised");
++            return null;
++        }
+         String filename = getFileName();
+-        pictures.add(filename, path);
++        pictures.remove(filename);
++        pictures.add(filename, data);
+         return filename;
+     }
+ 
+@@ -69,8 +75,12 @@ public class HuaweiDataSyncNotificationPictures implements HuaweiDataSyncCommon.
+     private void sendFeaturesFile(String filename) {
+         LOG.info("HuaweiDataNotificationPictures Send data");
+ 
+-        final String picturePath = pictures.lookup(filename);
+-        final byte[] data = prepareImageToSend(picturePath);
++        final byte[] data = pictures.lookup(filename);
++        if (data == null || data.length == 0) {
++            LOG.warn("Notification picture missing or expired: {}", filename);
++            return;
++        }
++        LOG.info("Uploading notification picture {} ({} bytes)", filename, data.length);
+ 
+         HuaweiUploadManager.FileUploadInfo fileInfo = new HuaweiUploadManager.FileUploadInfo();
+ 
+@@ -121,7 +131,7 @@ public class HuaweiDataSyncNotificationPictures implements HuaweiDataSyncCommon.
+     }
+ 
+     public Bitmap scaleBitmapToSize(Bitmap bitmap) {
+-        int maxSize = picWidth;
++        int maxSize = picWidth > 0 ? Math.min(picWidth, 512) : 240;
+         int width = bitmap.getWidth();
+         int height = bitmap.getHeight();
+         if (maxSize <= 0 || (width <= maxSize && height <= maxSize)) {
+@@ -129,10 +139,10 @@ public class HuaweiDataSyncNotificationPictures implements HuaweiDataSyncCommon.
+         }
+         if (width > height) {
+             float scaleFactor = (float) maxSize / width;
+-            return Bitmap.createScaledBitmap(bitmap, maxSize, (int) (height * scaleFactor), true);
++            return Bitmap.createScaledBitmap(bitmap, maxSize, Math.max(1, (int) (height * scaleFactor)), true);
+         } else {
+             float scaleFactor = (float) maxSize / height;
+-            return Bitmap.createScaledBitmap(bitmap, (int) (width * scaleFactor), maxSize, true);
++            return Bitmap.createScaledBitmap(bitmap, Math.max(1, (int) (width * scaleFactor)), maxSize, true);
+         }
+     }
+ 
+@@ -196,12 +206,22 @@ public class HuaweiDataSyncNotificationPictures implements HuaweiDataSyncCommon.
+     }
+ 
+     public byte[] prepareImageToSend(String picturePath) {
++        Bitmap bitmap = null;
++        Bitmap scaled = null;
+         try {
+-            final Bitmap bitmap = BitmapFactory.decodeFile(picturePath);
+-            final Bitmap bmp = scaleBitmapToSize(bitmap);
+-            return convertImageData(bmp);
++            bitmap = NotificationPictureUtils.decodePath(picturePath);
++            if (bitmap == null) {
++                LOG.warn("Notification picture could not be decoded");
++                return null;
++            }
++            scaled = scaleBitmapToSize(bitmap);
++            LOG.info("Notification picture prepared: {}x{}", scaled.getWidth(), scaled.getHeight());
++            return convertImageData(scaled);
+         } catch (Exception e) {
+-            LOG.info("prepareImageToSend Exception: ", e);
++            LOG.warn("Notification picture preparation failed: {}", e.getClass().getSimpleName());
++        } finally {
++            if (scaled != null && scaled != bitmap) scaled.recycle();
++            if (bitmap != null) bitmap.recycle();
+         }
+         return null;
+     }
+@@ -213,7 +233,7 @@ public class HuaweiDataSyncNotificationPictures implements HuaweiDataSyncCommon.
+ 
+     private void handlePicInfo(int picWidth, int picNum) {
+         this.picWidth = picWidth;
+-        this.picNum = picNum;
++        this.picNum = Math.max(0, Math.min(picNum, 1000));
+     }
+ 
+     private void handlePicResult(String filename, String result) {
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/requests/SendNotificationRequest.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/requests/SendNotificationRequest.java
+index 0e4fe58..fef9166 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/requests/SendNotificationRequest.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/requests/SendNotificationRequest.java
+@@ -36,6 +36,7 @@ import nodomain.freeyourgadget.gadgetbridge.model.CallSpec;
+ import nodomain.freeyourgadget.gadgetbridge.model.NotificationSpec;
+ import nodomain.freeyourgadget.gadgetbridge.model.NotificationType;
+ import nodomain.freeyourgadget.gadgetbridge.service.devices.huawei.HuaweiSupportProvider;
++import nodomain.freeyourgadget.gadgetbridge.service.devices.huawei.HuaweiNotificationTest;
+ 
+ public class SendNotificationRequest extends Request {
+     private static final Logger LOG = LoggerFactory.getLogger(SendNotificationRequest.class);
+@@ -75,7 +76,7 @@ public class SendNotificationRequest extends Request {
+         if (hasActions) {
+             for (int i = 0; i < notificationSpec.getAttachedActions().size(); i++) {
+                 final NotificationSpec.Action action = notificationSpec.getAttachedActions().get(i);
+-                if (action.isReply()) {
++                if (action != null && action.isReply()) {
+                     //NOTE: store notification key instead action key. The watch returns this key so it is more easier to find action by notification key
+                     replyKey = getNotificationKey(notificationSpec);
+                     break;
+@@ -83,6 +84,9 @@ public class SendNotificationRequest extends Request {
+             }
+         }
+ 
++        final boolean diagnostic = HuaweiNotificationTest.isTestKey(notificationSpec.getKey());
++        if (diagnostic) replyKey = notificationSpec.getKey();
++
+         Notifications.NotificationActionRequest.AdditionalParams params = new Notifications.NotificationActionRequest.AdditionalParams();
+ 
+         params.supportsReply = supportProvider.getDeviceState().supportsNotificationsReply();
+@@ -96,7 +100,8 @@ public class SendNotificationRequest extends Request {
+         params.replyKey = replyKey;
+         params.channelId = notificationSpec.getChannelId();
+         params.category = notificationSpec.getCategory();
+-        params.address = notificationSpec.getPhoneNumber();
++        // SMS firmware returns tag 0x17 as the type-1 reply key. A test key is not a phone number.
++        params.address = diagnostic ? notificationSpec.getKey() : notificationSpec.getPhoneNumber();
+         params.when = notificationSpec.getWhen();
+ 
+         boolean pictureEnabled = GBApplication
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/NotificationPictureUtils.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/NotificationPictureUtils.java
+new file mode 100644
+index 0000000..1ded767
+--- /dev/null
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/util/NotificationPictureUtils.java
+@@ -0,0 +1,64 @@
++package nodomain.freeyourgadget.gadgetbridge.util;
++
++import android.content.ContentResolver;
++import android.graphics.Bitmap;
++import android.graphics.BitmapFactory;
++import android.net.Uri;
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++
++/** Private, bounded notification image decoding. No broad photo permission is required for granted URIs. */
++public final class NotificationPictureUtils {
++    private NotificationPictureUtils() {}
++    public static final int MAX_EDGE = 1024;
++    private interface Source { InputStream open() throws IOException; }
++
++    private static Bitmap decode(Source source) throws IOException {
++        final BitmapFactory.Options options = new BitmapFactory.Options();
++        options.inJustDecodeBounds = true;
++        try (InputStream in = source.open()) {
++            if (in == null) return null;
++            BitmapFactory.decodeStream(in, null, options);
++        }
++        if (options.outWidth <= 0 || options.outHeight <= 0 ||
++                options.outWidth > 32768 || options.outHeight > 32768) return null;
++        options.inSampleSize = 1;
++        while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > MAX_EDGE) {
++            options.inSampleSize *= 2;
++        }
++        options.inJustDecodeBounds = false;
++        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
++        try (InputStream in = source.open()) {
++            return in == null ? null : BitmapFactory.decodeStream(in, null, options);
++        }
++    }
++
++    public static Bitmap decodeUri(ContentResolver resolver, Uri uri) throws IOException {
++        if (uri == null || !"content".equals(uri.getScheme())) return null;
++        return decode(() -> resolver.openInputStream(uri));
++    }
++
++    public static Bitmap decodePath(String path) throws IOException {
++        if (path == null || path.isEmpty()) return null;
++        return decode(() -> new FileInputStream(path));
++    }
++
++    public static boolean cacheUri(ContentResolver resolver, Uri uri, File file) throws IOException {
++        Bitmap bitmap = decodeUri(resolver, uri);
++        if (bitmap == null) return false;
++        boolean success = false;
++        try {
++            try (FileOutputStream out = new FileOutputStream(file)) {
++                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) return false;
++            }
++            success = true;
++            return true;
++        } finally {
++            bitmap.recycle();
++            if (!success) file.delete();
++        }
++    }
++}
+diff --git a/app/src/main/res/xml/debug_preferences_notifications.xml b/app/src/main/res/xml/debug_preferences_notifications.xml
+index 95059dc..7859751 100644
+--- a/app/src/main/res/xml/debug_preferences_notifications.xml
++++ b/app/src/main/res/xml/debug_preferences_notifications.xml
+@@ -2,6 +2,18 @@
+ <androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+     xmlns:app="http://schemas.android.com/apk/res-auto">
+ 
++    <Preference
++        android:key="pref_huawei_photo_test"
++        android:persistent="false"
++        android:title="Huawei: Foto-Test senden"
++        android:summary="Gewähltes Bild oder Standardbild; keine Steckdosenschaltung" />
++
++    <Preference
++        android:key="pref_huawei_reply_test"
++        android:persistent="false"
++        android:title="Huawei: Antwort-Test senden"
++        android:summary="Testantwort im Gadgetbridge-Log, kein SMS-Versand" />
++
+     <Preference
+         android:icon="@drawable/ic_file_upload"
+         android:key="pref_debug_notifications_send"
+diff --git a/app/src/mainline/res/values/strings.xml b/app/src/mainline/res/values/strings.xml
+index 82d920d..f0e33ce 100644
+--- a/app/src/mainline/res/values/strings.xml
++++ b/app/src/mainline/res/values/strings.xml
+@@ -1,8 +1,8 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string translatable="false" name="pebble_content_provider">com.getpebble.android.provider</string>
+-    <string translatable="false" name="app_name">@string/application_name_generic</string>
+-    <string translatable="false" name="title_activity_controlcenter">@string/title_activity_controlcenter_generic</string>
++    <string translatable="false" name="pebble_content_provider">nodomain.freeyourgadget.gadgetbridge.huaweitest.pebble.provider</string>
++    <string translatable="false" name="app_name">Gadgetbridge Huawei Test</string>
++    <string translatable="false" name="title_activity_controlcenter">Gadgetbridge Huawei Test</string>
+     <string translatable="false" name="about_activity_title">@string/about_activity_title_generic</string>
+     <string translatable="false" name="about_description">@string/about_description_generic</string>
+     <string translatable="false" name="gadgetbridge_running">@string/gadgetbridge_running_generic</string>
+diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/HuaweiNotificationTestTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/HuaweiNotificationTestTest.java
+new file mode 100644
+index 0000000..d6d0d3e
+--- /dev/null
++++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/HuaweiNotificationTestTest.java
+@@ -0,0 +1,34 @@
++package nodomain.freeyourgadget.gadgetbridge.service.devices.huawei;
++
++import org.junit.Test;
++import static org.junit.Assert.*;
++
++public class HuaweiNotificationTestTest {
++    @Test public void keysAreDistinctAndRecognizable() {
++        String first = HuaweiNotificationTest.newKey();
++        String second = HuaweiNotificationTest.newKey();
++        assertTrue(HuaweiNotificationTest.isTestKey(first));
++        assertTrue(HuaweiNotificationTest.isTestKey(second));
++        assertNotEquals(first, second);
++    }
++
++    @Test public void normalNotificationsNeverBecomeDiagnostics() {
++        assertFalse(HuaweiNotificationTest.isTestKey(null));
++        assertFalse(HuaweiNotificationTest.isTestKey(""));
++        assertFalse(HuaweiNotificationTest.isTestKey("0|de.thomas.fritzwatch|42||1000"));
++        assertFalse(HuaweiNotificationTest.isTestKey("+491234567"));
++    }
++    @Test public void keysMustMatchExactlyAndNeverFallBackToLatest() {
++        String key = HuaweiNotificationTest.newKey();
++        assertTrue(HuaweiNotificationTest.matches(1, key, key, true, null));
++        assertTrue(HuaweiNotificationTest.matches(2, key, key, false, null));
++        assertFalse(HuaweiNotificationTest.matches(1, "", key, true, null));
++        assertFalse(HuaweiNotificationTest.matches(1, null, key, true, null));
++        assertFalse(HuaweiNotificationTest.matches(1, "wrong", key, true, null));
++        assertFalse(HuaweiNotificationTest.matches(3, key, key, true, null));
++        assertFalse(HuaweiNotificationTest.matches(1, "0|fritz|1", "0|fritz|1", false, null));
++        assertTrue(HuaweiNotificationTest.matches(2, "0|fritz|1", "0|fritz|1", false, null));
++        assertTrue(HuaweiNotificationTest.matches(1, "+49123", null, true, "+49123"));
++        assertFalse(HuaweiNotificationTest.matches(1, "+49123", null, false, "+49123"));
++    }
++}
