@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
- <application android:label="Watch Photo Test" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:icon="@android:drawable/ic_menu_camera">
+ <queries><package android:name="nodomain.freeyourgadget.gadgetbridge"/><package android:name="nodomain.freeyourgadget.gadgetbridge.nightly"/><package android:name="nodomain.freeyourgadget.gadgetbridge.debug"/><package android:name="nodomain.freeyourgadget.gadgetbridge.nightly_nopebble"/></queries>
+ <application android:label="Watch Photo Test 0.2" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:icon="@android:drawable/ic_menu_camera">
   <activity android:name=".MainActivity" android:exported="true">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>
