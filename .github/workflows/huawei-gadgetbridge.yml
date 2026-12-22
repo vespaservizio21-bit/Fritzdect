@@ -1,0 +1,65 @@
+name: Huawei GT 5 Pro Gadgetbridge test
+on:
+  push:
+    branches: [huawei-watch-test-1]
+    paths:
+      - '.github/workflows/huawei-gadgetbridge.yml'
+      - 'huawei-test/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SOURCE_SHA256: cecf87d6d20c1f557b54e6fc09bb8cadfa3b773ce8c923ba6dd2e45fdb86925c
+      SOURCE_URL: https://f-droid.org/repo/nodomain.freeyourgadget.gadgetbridge_257_src.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Fetch and verify exact F-Droid source (257)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 "$SOURCE_URL" -o "$RUNNER_TEMP/gb.tar.gz"
+          echo "$SOURCE_SHA256  $RUNNER_TEMP/gb.tar.gz" | sha256sum --check
+          mkdir source
+          tar -xzf "$RUNNER_TEMP/gb.tar.gz" --strip-components=1 -C source
+          cd source
+          git apply --check ../huawei-test/gadgetbridge-257-huawei-test.patch
+          git apply ../huawei-test/gadgetbridge-257-huawei-test.patch
+          rm -f local.properties app/local.properties
+          git init
+          git add -f .
+          git -c user.email=ci@example.invalid -c user.name=CI commit -qm "Patched F-Droid source 257"
+      - name: Install Android SDK used by upstream project
+        shell: bash
+        run: |
+          sdkmanager "platforms;android-37" "build-tools;37.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.2'
+      - name: Compile, test correlation and assemble signed debug APK
+        working-directory: source
+        run: gradle --no-daemon :app:testMainlineDebugUnitTest --tests '*DebugReplyCorrelationTest' :app:assembleMainlineDebug --stacktrace
+      - name: Verify APK signature and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find source/app/build/outputs/apk/mainline/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$apk" | grep -F "package: name='nodomain.freeyourgadget.gadgetbridge.huaweiwatchtest'"
+          mkdir -p dist
+          cp "$apk" dist/Gadgetbridge_Huawei_Test_1.apk
+          (cd dist && sha256sum Gadgetbridge_Huawei_Test_1.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Gadgetbridge-Huawei-Test-1
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
