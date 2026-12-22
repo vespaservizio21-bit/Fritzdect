@@ -1,21 +1,28 @@
-# Watch Photo Test 0.3
-Android 11+, target 35, separate applicationId de.thomas.watchphototest.v3 so 0.2 remains installed even with different debug signing keys. No internet, Bluetooth, SMS or FRITZ permission. Android 16 hardware test pending.
+# Watch Photo Test 0.4 — Android 16 / Huawei GT 5 Pro
+
+Separate app, no new Bluetooth connection, no SMS or INTERNET permission. The existing FritzWatchBridge and Spotify branches are untouched. FRITZ command simulation ONLY; no actual outlet switching.
+
+## Log diagnosis (22 Dec 2026)
+- 18:51:57: watch sent `picRequest` for `pic22.bin` (event 800100023). The direct notification route including picture advertisement works. `BitmapFactory.decodeFile` returned null (path inaccessible, stale or not decodable); the subsequent width read and upload buffer construction both threw. The test app indicated READ_MEDIA_IMAGES not granted, which is a strong clue, not definitive proof.
+- 18:54:50: Huawei reply packet tag 1 = 01 (SMS reply), tag 4 = empty, text = " ein". Direct test passed phoneNumber="" and uses synthetic SMS action; no real callback. Stock HuaweiNotificationsManager intentionally ignores empty keys. No SMS sending or empty-key routing added.
+- No NotificationListener callbacks in the log during 18:51–18:54; the regular Android notification path is not yet demonstrated. First verify Android notification listener permission/service and allow the new v4 app in the Gadgetbridge app list. No conclusions about watch rendering from a sent Android intent.
+- Source checked at mirror commit 4ef13c310cbc5b1879d10f55a758df4058683fc7; installed Gadgetbridge reports 2026.11.1-0a56a2c2a2, so the exact installed source isn't confirmed. See separate `docs/gadgetbridge-followup.md`.
 
 ## Test order
-1. Pair the GT 5 Pro in Gadgetbridge. Enable Intent API debug commands only during direct tests; send direct text (verified by user in v0.2). Do not answer the synthetic SMS test: this is not our app's callback.
-2. Allow Watch Photo Test 0.3 in Android notifications and Gadgetbridge's per-app list. Enable forwarding when the phone screen is on, or use the default 5-second delayed posting and lock the phone. Check device-specific notification pictures option if present.
-3. Generate safe test image, 128 px, PNG; tap Foto als Android-Nachricht (BigPicture). This uses the notification listener's own bitmap cache, not READ_MEDIA_IMAGES. Wait for the watch; do not delete the notification yet.
-4. Tap Foto als Chat-Nachricht (privater URI). Uses MessagingStyle.Message.setData with private read-only content URI and explicit grant to selected Gadgetbridge package. No _data filepath, allowing Gadgetbridge's openInputStream fallback. Repeat JPEG / 240 px if needed. Images private until notification/URI access is granted; delete test messages after test to revoke grants and delete private copies.
-5. Tap ANTWORT-TEST, wait for the watch, then enter TEST or emoji on the watch (do not reply on phone simultaneously). Check answers log in app. Android replies on phone also invoke the same callback, so provenance is not inferred. No real SMS or action is sent.
-6. If needed, direct MediaStore path test remains available (explicit consent, image copy shared with apps with media access). Delete exported test images using app (0.2 exports must be removed from 0.2). Debug commands off after test.
+1. Keep current Gadgetbridge and previous apps installed. Open 0.4; check permissions, enable notification access for Gadgetbridge if necessary, enable Android notifications for 0.4 and allow 0.4 in Gadgetbridge. Enable forwarding while screen on or use delayed test and lock phone.
+2. **Text als Android-Nachricht** first. Confirm the app reports Android active notification KEY, and confirm the watch actually displays it. If no watch notification, send the new log before continuing. Restart Gadgetbridge or toggle notification access off/on if needed (this briefly interrupts notifications).
+3. Generate synthetic image, 128 px, JPEG (default), **Foto als Chat-Nachricht (privater URI)**. App checks its own decode, grants targeted read permission, and records query/openFile caller packages. In Bildzugriff-Protokoll distinguish own app read from Gadgetbridge read. No general media access needed. If desired repeat PNG.
+4. **Foto als Android-Nachricht** (BigPicture). App checks EXTRA_PICTURE Bitmap and posts fresh tagged notification. Gadgetbridge should make its own cache copy. Wait for picResult and watch display. Avoid deleting test messages before image transfer.
+5. **ANTWORT-TEST**. Type TEST in the watch; app's reply log is the only confirmation of the callback (Android phone replies use same callback). Do not answer synthetic SMS test. Huawei generic replies need the real NotificationListener key.
+6. **FRITZ SIMULATION**. Type exact displayed command, e.g. FRITZ 123456 EIN using actual code. Code bound to callback, current token, five-minute expiry; one-shot pending intent. Wrong code, plain EIN, unrelated or expired notification cannot be accepted by simulation. Even valid commands never switch anything. Test only after step 5.
+7. Optional old direct image export path for comparison; requires readable file, not just URI grant. Never put content:// into picturePath: stock Gadgetbridge calls decodeFile, not ContentResolver. It may still fail. Delete test photos and messages after testing, revoke debug permission.
+8. Build via workflow; 0.4 is separate package, install alongside old APK; no watch pairing changes. Actual device behavior remains untested.
 
-## Source findings (verified mirror commit 4ef13c310cbc5b1879d10f55a758df4058683fc7, zoop-dev/pulse; device firmware not verified)
-- IntentApiReceiver creates debug notification, accepts picturePath string; GENERIC_SMS adds TYPE_SYNTHETIC_REPLY_PHONENR, not an app PendingIntent. Don't attempt SMS replies.
-- NotificationListener.dissectNotificationTo saves EXTRA_PICTURE bitmap to its own notification cache. For MessagingStyle data it queries _data, then opens and caches URI if no path is returned. Normal notifications register wearable/custom reply actions and map their handles to PendingIntent and RemoteInput.
-- SendNotificationRequest only attaches pictureName if supportsNotificationPicture(), picturePath nonempty and PREF_NOTIFICATION_PICTURES_ENABLE true. A successful direct text notification alone doesn't prove these.
-- HuaweiDataSyncNotificationPictures stores filename/path mapping, receives event 800100023 with picInfo (dimensions), picRequest, picResult. On request it decodes file and transforms it into the device's packed bitmap format, then uploads. PNG and JPEG here are input formats; no separate manual conversion to Huawei .bin necessary.
-- HuaweiNotificationsManager looks up generic replies by notification key, then passes the action handle to Gadgetbridge. SMS reply uses phone number instead.
-- See Gadgetbridge log for HuaweiDataNotificationPictures, picInfo, picRequest, Send data, prepareImageToSend Exception, handlePicResult and custom/wearable action, KEY, Text, ACTION_REPLY. Missing picRequest can mean unsupported feature or disabled setting; cannot diagnose without log. picResult success confirms protocol response, not screen visibility.
+## Implementation
+- unique notification tag, real Android key printed after notify; high priority; target SDK 35 tested by user on Android 16 in prior version, not a guarantee of compatibility.
+- read-only content provider with no filesystem path, null _data explicitly triggers the Gadgetbridge cache fallback, audit of caller query/open.
+- existing direct text and image, synthetic photo, sizes, PNG/JPEG, housekeeping retained.
+- non-exported reply receiver, unique one-shot PendingIntent, no SMS/Internet permission. Phone or watch source cannot be distinguished solely via Android callback. For actual FRITZ integration require a separately authorized harmless load test and preserve existing opt-in live controls.
+- GitHub Actions runs JUnit command-validation tests, assembles and verifies signed debug APK.
 
-Source: https://gadgetbridge.org/basics/topics/huawei-honor/ and https://github.com/zoop-dev/pulse/tree/4ef13c310cbc5b1879d10f55a758df4058683fc7 .
-Build: GitHub Actions on push, signed debug APK artifact. Actual firmware support and Android 16 behavior must be tested on-device.
+Source references: https://github.com/zoop-dev/pulse/tree/4ef13c310cbc5b1879d10f55a758df4058683fc7 ; https://gadgetbridge.org/basics/topics/huawei-honor/
