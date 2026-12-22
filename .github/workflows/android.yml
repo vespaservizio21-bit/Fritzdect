@@ -25,8 +25,8 @@ jobs:
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk WatchPhotoTest_0.3.apk
+          cp app/build/outputs/apk/debug/app-debug.apk WatchPhotoTest_0.4.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: WatchPhotoTest_0.3
-          path: WatchPhotoTest_0.3.apk
+          name: WatchPhotoTest_0.4
+          path: WatchPhotoTest_0.4.apk
