@@ -15,12 +15,10 @@ jobs:
     env:
       SOURCE_SHA256: cecf87d6d20c1f557b54e6fc09bb8cadfa3b773ce8c923ba6dd2e45fdb86925c
       SOURCE_URL: https://f-droid.org/repo/nodomain.freeyourgadget.gadgetbridge_257_src.tar.gz
+      BUILD_IMAGE: codeberg.org/freeyourgadget/android-fdroid-tools:37.0.0-0
+      GRADLE_SHA256: 21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
       - name: Fetch and verify exact F-Droid source (257)
         shell: bash
         run: |
@@ -36,30 +34,37 @@ jobs:
           git init
           git add -f .
           git -c user.email=ci@example.invalid -c user.name=CI commit -qm "Patched F-Droid source 257"
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Install Android SDK used by upstream project
-        shell: bash
-        run: |
-          sdkmanager "platforms;android-37" "build-tools;37.0.0"
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.8.2'
-      - name: Compile, test correlation and assemble signed debug APK
-        working-directory: source
-        run: gradle --no-daemon :app:testMainlineDebugUnitTest --tests '*DebugReplyCorrelationTest' :app:assembleMainlineDebug --stacktrace
-      - name: Verify APK signature and package
+      - name: Get upstream Android SDK image and verified Gradle
         shell: bash
         run: |
           set -euo pipefail
-          apk="$(find source/app/build/outputs/apk/mainline/debug -maxdepth 1 -name '*.apk' -print -quit)"
-          test -n "$apk"
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$apk"
-          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$apk" | grep -F "package: name='nodomain.freeyourgadget.gadgetbridge.huaweiwatchtest'"
+          docker pull "$BUILD_IMAGE"
+          curl --fail --location --retry 3 https://services.gradle.org/distributions/gradle-9.8.2-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "$GRADLE_SHA256  $RUNNER_TEMP/gradle.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+      - name: Compile, test correlation and assemble signed debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
           mkdir -p dist
-          cp "$apk" dist/Gadgetbridge_Huawei_Test_1.apk
-          (cd dist && sha256sum Gadgetbridge_Huawei_Test_1.apk > SHA256SUMS.txt)
+          docker run --rm --entrypoint /bin/bash \
+            -v "$PWD/source:/project" -v "$PWD/dist:/dist" \
+            -v "$RUNNER_TEMP/gradle-9.8.2:/gradle:ro" \
+            -w /project "$BUILD_IMAGE" -c '
+              set -euo pipefail
+              git config --global --add safe.directory /project
+              java -version
+              /gradle/bin/gradle --no-daemon :app:testMainlineDebugUnitTest --tests "*DebugReplyCorrelationTest" :app:assembleMainlineDebug --stacktrace
+              apk="$(find app/build/outputs/apk/mainline/debug -maxdepth 1 -name "*.apk" -print -quit)"
+              test -n "$apk"
+              sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
+              "$sdk/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$apk"
+              package_line="$("$sdk/build-tools/37.0.0/aapt" dump badging "$apk" | sed -n 1p)"
+              [[ "$package_line" == *"nodomain.freeyourgadget.gadgetbridge.huaweiwatchtest"* ]]
+              cp "$apk" /dist/Gadgetbridge_Huawei_Test_1.apk
+              cd /dist
+              sha256sum Gadgetbridge_Huawei_Test_1.apk > SHA256SUMS.txt
+            '
       - uses: actions/upload-artifact@v4
         with:
           name: Gadgetbridge-Huawei-Test-1
