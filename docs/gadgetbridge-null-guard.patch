@@ -1,0 +1,29 @@
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/datasync/HuaweiDataSyncNotificationPictures.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/datasync/HuaweiDataSyncNotificationPictures.java
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/datasync/HuaweiDataSyncNotificationPictures.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/huawei/datasync/HuaweiDataSyncNotificationPictures.java
+@@ -72,6 +72,10 @@
+         final String picturePath = pictures.lookup(filename);
+         final byte[] data = prepareImageToSend(picturePath);
+ 
++        if (data == null || data.length == 0) {
++            LOG.warn("Notification picture unavailable; upload skipped");
++            return;
++        }
+         HuaweiUploadManager.FileUploadInfo fileInfo = new HuaweiUploadManager.FileUploadInfo();
+ 
+         fileInfo.setFileType((byte) 0x07);
+@@ -197,6 +201,14 @@
+ 
+     public byte[] prepareImageToSend(String picturePath) {
+         try {
++            if (TextUtils.isEmpty(picturePath)) {
++                LOG.warn("Notification picture path missing");
++                return null;
++            }
+             final Bitmap bitmap = BitmapFactory.decodeFile(picturePath);
++            if (bitmap == null) {
++                LOG.warn("Notification picture could not be decoded");
++                return null;
++            }
+             final Bitmap bmp = scaleBitmapToSize(bitmap);
+             return convertImageData(bmp);
