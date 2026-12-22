@@ -36,6 +36,9 @@ jobs:
           git init
           git add -f .
           git -c user.email=ci@example.invalid -c user.name=CI commit -qm "Patched F-Droid source 257"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Install Android SDK used by upstream project
         shell: bash
         run: |
