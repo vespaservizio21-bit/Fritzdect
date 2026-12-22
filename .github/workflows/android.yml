@@ -55,7 +55,7 @@ jobs:
         run: |
           set -euxo pipefail
           docker run --rm -v "$PWD/upstream-gadgetbridge:/src" -v "$PWD/dist:/dist" -w /src \
-            codeberg.org/freeyourgadget/android-fdroid-tools:37.0.0-0 bash -lc '
+            --entrypoint /bin/bash codeberg.org/freeyourgadget/android-fdroid-tools@sha256:344343fcf5ff939842b4ea36597a693f036dbe4c6fea787b8c97263877edf8ed -c '
               set -euxo pipefail
               git config --global --add safe.directory /src
               ./gradlew :app:assembleMainlineDebug :app:testMainlineDebugUnitTest --tests "*HuaweiNotificationTestTest" --stacktrace
