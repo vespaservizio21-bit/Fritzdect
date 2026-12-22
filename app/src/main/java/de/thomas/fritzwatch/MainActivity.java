@@ -14,7 +14,9 @@ import android.graphics.Color;
 public final class MainActivity extends Activity {
     EditText user,pass,ain;
     Switch live;
-    TextView status, replyStatus;
+    TextView status, replyStatus, accessStatus;
+    private final Handler delayHandler=new Handler(Looper.getMainLooper());
+    private Runnable pendingDelayed;
     LinearLayout root;
     private static final int REQUEST_NOTIFICATIONS=1;
     private boolean pendingPlain, pendingDiagnostic;
@@ -26,7 +28,7 @@ public final class MainActivity extends Activity {
         int p=(int)(20*getResources().getDisplayMetrics().density);
         root.setPadding(p,p,p,p); scroll.addView(root); setContentView(scroll);
         TextView title=new TextView(this); title.setText("FRITZ!DECT 200"); title.setTextSize(26); root.addView(title);
-        label("Version 0.3 – Wearable-Antworten, Spotify unverändert. Starte im Testmodus.");
+        label("Version 0.4 – Android- und Gadgetbridge-Diagnose. Spotify unverändert.");
         android.content.SharedPreferences cfg=Settings.prefs(this);
         user=field("FRITZ!Box-Benutzer",cfg.getString("user",""),InputType.TYPE_CLASS_TEXT);
         pass=field("Kennwort (leer = bisheriges behalten)","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -38,6 +40,13 @@ public final class MainActivity extends Activity {
         status.setText("Bereit. FRITZ!Box: fritz.box (lokales WLAN).");
         button("Einfacher Benachrichtigungstest (Handy / Uhr)",v->
             sendTest(true,"FRITZ Watch Bridge: einfacher Benachrichtigungstest. Keine Schaltung."));
+        button("Android-Test nach 8 Sekunden (Display sperren)",v->delayedTest());
+        button("Gadgetbridge-Direkttest (ohne Android-Nachricht)",v->directTest());
+        label("Für den Direkttest in Gadgetbridge: Benachrichtigungen → Pebble-Nachrichten → Immer. Die Nachricht enthält keine Antwortfunktion.");
+        accessStatus=new TextView(this); root.addView(accessStatus);
+        button("Diagnose aktualisieren",v->updateDiagnostics());
+        button("Testkanal einstellen",v->openNotificationSettings(WatchNotification.TEST_CHANNEL));
+        button("Steuerungskanal einstellen",v->openNotificationSettings(WatchNotification.CHANNEL));
         button("Antworttest an Uhr senden (schaltet niemals)",v->
             sendTest(false,true,"FRITZ TEST antworten. Kein Schaltvorgang."));
         label("Letzte empfangene Antwort (Handy oder Uhr):");
@@ -55,10 +64,37 @@ public final class MainActivity extends Activity {
         button("Auf Handy einschalten",v->confirm(Protocol.Command.ON));
         button("Auf Handy ausschalten",v->confirm(Protocol.Command.OFF));
         WatchNotification.ensureChannels(this);
+        updateDiagnostics();
     }
     @Override protected void onResume(){
         super.onResume();
         updateReplyStatus();
+        updateDiagnostics();
+    }
+    private void updateDiagnostics(){
+        if(accessStatus==null) return;
+        accessStatus.setText(GadgetbridgeLink.diagnostics(this));
+    }
+    private void delayedTest(){
+        if(pendingDelayed!=null) delayHandler.removeCallbacks(pendingDelayed);
+        String problem=WatchNotification.problem(this,WatchNotification.TEST_CHANNEL);
+        if(problem!=null){status.setText(problem+" Bitte freigeben, danach erneut starten.");openNotificationSettings(null);return;}
+        status.setText("Test in 8 Sekunden. Jetzt Home drücken oder Display sperren. Bei Tiefschlaf kann Android den Versand verzögern.");
+        pendingDelayed=()->{
+            pendingDelayed=null;
+            postTest(true,false,"FRITZ 0.4: verzögerter Android-Test. Keine Schaltung.");
+        };
+        delayHandler.postDelayed(pendingDelayed,8000);
+    }
+    private void directTest(){
+        try{
+            GadgetbridgeLink.sendTest(this);
+            status.setText("Direkt-Intent an Gadgetbridge gesendet. Bitte Uhr prüfen. Kein Android-Hinweis und keine Antwortfunktion erwartet; Zustellung nicht bestätigt.");
+        }catch(Exception e){status.setText("Direkt-Intent nicht gesendet. Gadgetbridge-Installation und Einstellungen prüfen.");}
+    }
+    @Override protected void onDestroy(){
+        if(pendingDelayed!=null) delayHandler.removeCallbacks(pendingDelayed);
+        super.onDestroy();
     }
     private void updateReplyStatus(){
         if(replyStatus==null) return;
@@ -105,7 +141,7 @@ public final class MainActivity extends Activity {
         new Handler(Looper.getMainLooper()).postDelayed(()->{
             if(isFinishing() || isDestroyed()) return;
             if(WatchNotification.isActive(this,id)){
-                status.setText("Android: Nachricht aktiv. Benachrichtigungsleiste prüfen. Falls nicht auf der Uhr: Gadgetbridge-App-Freigabe und Zugriff prüfen.");
+                status.setText("Android: Nachricht aktiv (ID "+id+"). Falls nicht auf der Uhr: Gadgetbridge-Zugriff prüfen und Direkttest getrennt starten.");
             }else{
                 status.setText("Android: Nachricht nicht mehr aktiv oder unterdrückt. Benachrichtigungseinstellungen prüfen und Test wiederholen.");
             }

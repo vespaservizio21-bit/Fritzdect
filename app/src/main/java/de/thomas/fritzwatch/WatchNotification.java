@@ -13,7 +13,8 @@ final class WatchNotification {
     static final int ID=200; // Legacy 0.1 notification
     static final String CHANNEL="watch_commands_v3";
     static final String LEGACY_CHANNEL="watch_commands";
-    static final String TEST_CHANNEL="watch_diagnostics_v2";
+    static final String TEST_CHANNEL="watch_diagnostics_v4";
+    static final String OLD_TEST_CHANNEL="watch_diagnostics_v2";
     private static final AtomicInteger NEXT=new AtomicInteger(1000+(int)(System.currentTimeMillis()%1000000000L));
 
     static void ensureChannels(Context c){
@@ -21,8 +22,9 @@ final class WatchNotification {
         NotificationChannel commands=new NotificationChannel(CHANNEL,"Steckdosensteuerung",NotificationManager.IMPORTANCE_HIGH);
         commands.setDescription("Steuerungsnachrichten mit Antwortfunktion");
         nm.createNotificationChannel(commands);
-        NotificationChannel test=new NotificationChannel(TEST_CHANNEL,"Benachrichtigungstest",NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel test=new NotificationChannel(TEST_CHANNEL,"Benachrichtigungstest 0.4",NotificationManager.IMPORTANCE_HIGH);
         test.setDescription("Einfacher Android-Test ohne Schaltfunktion");
+        test.enableVibration(true);
         nm.createNotificationChannel(test);
     }
     static String problem(Context c,String channel){
@@ -53,6 +55,10 @@ final class WatchNotification {
             android.content.SharedPreferences state=c.getSharedPreferences("notification_state",Context.MODE_PRIVATE);
             int previous=state.getInt(channel,-1);
             if(previous>=0) nm.cancel(previous);
+            if(TEST_CHANNEL.equals(channel)) {
+                int legacyTest=state.getInt(OLD_TEST_CHANNEL,-1);
+                if(legacyTest>=0) nm.cancel(legacyTest);
+            }
             if(CHANNEL.equals(channel)) {
                 nm.cancel(ID);
                 int legacy=state.getInt(LEGACY_CHANNEL,-1);
@@ -60,6 +66,7 @@ final class WatchNotification {
             }
             int next=NEXT.incrementAndGet();
             nm.notify(next,notification);
+            Log.i("FritzWatchBridge","Android notify called; channel="+channel+" id="+next);
             state.edit().putInt(channel,next).apply();
             return next;
         }catch(RuntimeException e){
@@ -76,6 +83,7 @@ final class WatchNotification {
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setContentIntent(open(c)).setAutoCancel(true)
+                .setLocalOnly(false).setPriority(Notification.PRIORITY_HIGH)
                 .setWhen(System.currentTimeMillis()).setShowWhen(true).build();
         return post(c,TEST_CHANNEL,n);
     }

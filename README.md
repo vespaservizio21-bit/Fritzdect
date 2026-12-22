@@ -1,6 +1,17 @@
-# FRITZ Watch Bridge 0.3.0
+# FRITZ Watch Bridge 0.4.0
 
 Experimenteller Android-Companion für Huawei Watch GT 5 Pro (VLI-B29, 46 mm, HarmonyOS 6.0.0.32), FRITZ!Box 7590 und FRITZ!DECT 200. Kein HAP, keine Änderung der Uhren-Firmware, kein modifiziertes Gadgetbridge.
+
+## Neu in 0.4 – zwei getrennte Zustellwege
+
+Die Gadgetbridge-Diagnose vom 22.12. zeigt FRITZ-App-Freigabe, aber keinen NotificationListener-Eintrag für diese App. Nach 13:14:50 enthält das Log überhaupt keine weiteren geposteten Nachrichten. Eine Ursache ausschließlich im FRITZ-App-Code ist damit nicht bewiesen.
+
+- Neuer hoch priorisierter, nicht lokaler Android-Testkanal, separate Kanal-Einstellungen und Diagnose für Android-Freigabe und Gadgetbridge-Benachrichtigungszugriff. Die Freigabe beweist nicht, dass der Listener verbunden ist.
+- Sofortiger und um 8 Sekunden verzögerter Android-Test (App verlassen oder Bildschirm sperren; im Tiefschlaf kann der Versand später erfolgen). Die aktive Android-ID wird angezeigt.
+- Separater Direkttest über die dokumentierte PebbleKit-Intent-API von Gadgetbridge: https://gadgetbridge.org/internals/automations/intents/ (Pebble-Nachrichten auf Immer setzen). Dieser Weg umgeht den Android-NotificationListener; er ist ausschließlich ein Texttest, kein Schalt- oder Antwortweg. Ein gesendeter Intent ist kein Zustellnachweis.
+- Die Funktionen zur echten FRITZ-Schaltung, die Testmodus-Sicherung, die einmaligen Antwort-Intents und die v3-RemoteInput-Aktionen bleiben erhalten. Spotify und die Bluetooth-Kopplung werden nicht geändert.
+- Zuerst Android-Test, dann verzögerten Test und getrennt Direkttest prüfen. Falls ausschließlich Direkttest funktioniert, Gadgetbridge-Benachrichtigungszugriff aus- und wieder einschalten und Gadgetbridge öffnen. Falls kein Test ankommt, eine frische gewöhnliche Nachricht vergleichen. Kein Neukoppeln und keine Änderung der Musiksteuerung nötig.
+- Die Uhr-Unterstützung muss praktisch getestet werden. Die direkte Textnachricht bietet keine Schnellantwort und ist kein Ersatz für das Schaltmenü.
 
 ## Neu in 0.3 – experimenteller Antwortweg, keine Musiksteuerung
 - Reply-Aktion wird sowohl als normale Android-Aktion als auch in Notification.WearableExtender veröffentlicht. Der untersuchte Gadgetbridge NotificationListener liest ausdrücklich WearableExtender.getActions(), was in 0.2 fehlte.
