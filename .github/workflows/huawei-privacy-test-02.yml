@@ -47,7 +47,7 @@ jobs:
               "$aapt" dump badging /dist/Gadgetbridge_Huawei_Privacy_Test_02.apk > /dist/badging.txt
               grep -F "nodomain.freeyourgadget.gadgetbridge.huaweitest" /dist/badging.txt
               if grep -F "application-debuggable" /dist/badging.txt; then exit 1; fi
-              if grep -E "android.permission.(RECEIVE_SMS|SEND_SMS|READ_SMS|READ_CALL_LOG|WRITE_CALL_LOG|READ_PHONE_STATE|READ_PHONE_NUMBERS|PROCESS_OUTGOING_CALLS|CALL_PHONE|ANSWER_PHONE_CALLS|READ_CONTACTS|WRITE_CONTACTS|READ_CALENDAR|WRITE_CALENDAR|SYSTEM_ALERT_WINDOW|CAMERA|ACCESS_BACKGROUND_LOCATION|USE_FULL_SCREEN_INTENT|INTERNET)\x27|com.termux.permission.RUN_COMMAND|nodomain.freeyourgadget.internethelper.INTERNET" /dist/permissions.txt; then exit 1; fi
+              if grep -E "android.permission.(RECEIVE_SMS|SEND_SMS|READ_SMS|READ_CALL_LOG|WRITE_CALL_LOG|READ_PHONE_STATE|READ_PHONE_NUMBERS|PROCESS_OUTGOING_CALLS|CALL_PHONE|ANSWER_PHONE_CALLS|READ_CONTACTS|WRITE_CONTACTS|READ_CALENDAR|WRITE_CALENDAR|SYSTEM_ALERT_WINDOW|CAMERA|ACCESS_BACKGROUND_LOCATION|USE_FULL_SCREEN_INTENT|INTERNET)([^[:alnum:]_]|$)|com.termux.permission.RUN_COMMAND|nodomain.freeyourgadget.internethelper.INTERNET" /dist/permissions.txt; then exit 1; fi
               "$aapt" dump xmltree /dist/Gadgetbridge_Huawei_Privacy_Test_02.apk AndroidManifest.xml > /dist/manifest.txt
             '
       - name: Audit documentation and checksums
