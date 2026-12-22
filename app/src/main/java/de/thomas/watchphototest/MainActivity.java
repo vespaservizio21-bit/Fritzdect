@@ -18,24 +18,29 @@ public final class MainActivity extends Activity {
     private static final String CHANNEL="photo_test";
     private static final String ACTION="nodomain.freeyourgadget.gadgetbridge.command.DEBUG_SEND_NOTIFICATION";
     private static final String[] PACKAGES={"nodomain.freeyourgadget.gadgetbridge","nodomain.freeyourgadget.gadgetbridge.nightly","nodomain.freeyourgadget.gadgetbridge.debug","nodomain.freeyourgadget.gadgetbridge.nightly_nopebble"};
-    private static final int PICK=42, PERMISSION=43, TEXT_ID=101, PHOTO_ID=102;
+    private static final int PICK=42, PERMISSION=43, TEXT_ID=101, PHOTO_ID=102, REPLY_ID=103, MESSAGE_PHOTO_ID=104;
     private static final int[] DIMENSIONS={128,240,320};
     private Bitmap photo;
     private ImageView preview;
     private TextView status, log;
     private Button directPhoto, normalPhoto;
-    private Spinner sizes, targets;
+    private Spinner sizes, targets, formats;
+    private Button messagePhoto;
+    private TextView replies;
+    private final SharedPreferences.OnSharedPreferenceChangeListener replyListener=(prefs,key)->{if("replies".equals(key))refreshReplies();};
     private android.widget.CheckBox sms;
     private Uri selected;
     private int generation, pending;
-    private boolean loading, sending;
+    private boolean loading, sending, synthetic;
+    private CheckBox delayed;
+    private final Handler handler=new Handler(Looper.getMainLooper());
     private final StringBuilder trace=new StringBuilder();
     private final ArrayList<String> installed=new ArrayList<>();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         NotificationManager nm=getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Uhren-Fototest 0.2",NotificationManager.IMPORTANCE_HIGH));
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Uhren-Fototest 0.3",NotificationManager.IMPORTANCE_HIGH));
         ScrollView scroll=new ScrollView(this);
         LinearLayout root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -46,7 +51,7 @@ public final class MainActivity extends Activity {
             root.setPadding(p+a.left,p+a.top,p+a.right,p+a.bottom); return insets;
         });
         scroll.addView(root); setContentView(scroll);
-        TextView title=new TextView(this); title.setText("Watch Photo Test 0.2"); title.setTextSize(25); root.addView(title);
+        TextView title=new TextView(this); title.setText("Watch Photo Test 0.3"); title.setTextSize(25); root.addView(title);
         label(root,"Gadgetbridge muss laufen, die Uhr verbunden sein und Einstellungen → Intent-API → Debug-Befehle erlauben. Nach dem Test Debug-Befehle wieder deaktivieren.");
         label(root,"Gadgetbridge-Version");
         targets=new Spinner(this); refreshPackages(); root.addView(targets);
@@ -55,35 +60,46 @@ public final class MainActivity extends Activity {
             Intent i=getPackageManager().getLaunchIntentForPackage(pkg);
             if(i!=null)startActivity(i);else record("Gadgetbridge konnte nicht geöffnet werden.");
         });
-        sms=new android.widget.CheckBox(this); sms.setText("SMS-Format (empfohlen für Direkttest)"); sms.setChecked(true); root.addView(sms);
+        sms=new android.widget.CheckBox(this); sms.setText("SMS-Format (nur Direkt-Sendetest; nicht antworten)"); sms.setChecked(true); root.addView(sms);
         Button directText=button(root,"1. DIREKTEN TEXT-TEST SENDEN"); directText.setOnClickListener(v->sendDirect(null));
         Button pick=button(root,"2. FOTO AUSWÄHLEN"); pick.setOnClickListener(v->{
             Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("image/*"); startActivityForResult(i,PICK);
         });
+        button(root,"Synthetisches Testbild erstellen").setOnClickListener(v->makeTestImage());
         label(root,"Maximale Bildkante");
         sizes=new Spinner(this); sizes.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"128 Pixel","240 Pixel","320 Pixel"}));
         sizes.setSelection(1); root.addView(sizes);
+        label(root,"Dateiformat für Direkt- und URI-Test");
+        formats=new Spinner(this); formats.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"PNG","JPEG"})); root.addView(formats);
         sizes.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(AdapterView<?> a,View v,int pos,long id){if(selected!=null)load(selected);}
+            public void onItemSelected(AdapterView<?> a,View v,int pos,long id){if(selected!=null)load(selected);else if(synthetic)makeTestImage();}
             public void onNothingSelected(AdapterView<?> a){}
         });
         preview=new ImageView(this); preview.setAdjustViewBounds(true); preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
         root.addView(preview,new LinearLayout.LayoutParams(-1,p*9));
         directPhoto=button(root,"3. DIREKTES FOTO (EXPERIMENT)"); directPhoto.setEnabled(false); directPhoto.setOnClickListener(v->confirmPhoto());
-        label(root,"Alternativ: Android-Bildbenachrichtigung wie in Version 0.1. Die App in Gadgetbridge erlauben.");
+        label(root,"Alternativ: Android-Bildbenachrichtigung. App in Gadgetbridge erlauben.");
+        delayed=new CheckBox(this);delayed.setText("Android-Tests nach 5 Sekunden senden (Zeit zum Sperren)");delayed.setChecked(true);root.addView(delayed);
         normalPhoto=button(root,"Foto als Android-Nachricht"); normalPhoto.setEnabled(false); normalPhoto.setOnClickListener(v->requestSend(PHOTO_ID));
         button(root,"Text als Android-Nachricht").setOnClickListener(v->requestSend(TEXT_ID));
-        button(root,"Testnachrichten löschen").setOnClickListener(v->{nm.cancel(TEXT_ID);nm.cancel(PHOTO_ID);record("Android-Testnachrichten gelöscht.");});
+        messagePhoto=button(root,"4. Foto als Chat-Nachricht (privater URI)"); messagePhoto.setEnabled(false); messagePhoto.setOnClickListener(v->requestSend(MESSAGE_PHOTO_ID));
+        button(root,"5. ANTWORT-TEST (kein SMS-Versand)").setOnClickListener(v->requestSend(REPLY_ID));
+        label(root,"Auf der Uhr die Antwortfunktion der Android-Testnachricht verwenden. Nicht auf den direkten SMS-Test antworten.");
+        replies=new TextView(this); replies.setTextIsSelectable(true); root.addView(replies); refreshReplies();
+        button(root,"Antwortprotokoll leeren").setOnClickListener(v->getSharedPreferences("backchannel",0).edit().remove("replies").apply());
+        getSharedPreferences("backchannel",0).registerOnSharedPreferenceChangeListener(replyListener);
+        button(root,"Berechtigungen / Bilder prüfen").setOnClickListener(v->diagnose());
+        button(root,"Testnachrichten löschen").setOnClickListener(v->{handler.removeCallbacksAndMessages(null);nm.cancel(TEXT_ID);nm.cancel(PHOTO_ID);nm.cancel(REPLY_ID);nm.cancel(MESSAGE_PHOTO_ID);clearPrivateImages();record("Android-Testnachrichten gelöscht.");});
         button(root,"Exportierte Testbilder löschen").setOnClickListener(v->cleanExports());
         status=new TextView(this); status.setText("Bereit."); root.addView(status);
         label(root,"Diagnose (keine Bestätigung der Uhr durch die Intent-API)");
         log=new TextView(this); log.setTextSize(12); log.setTextIsSelectable(true); root.addView(log);
         button(root,"Protokoll kopieren").setOnClickListener(v->{
-            ((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Watch Photo Test",trace.toString()));
+            ((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Watch Photo Test",trace.toString()+"\n"+(replies==null?"":replies.getText())));
             Toast.makeText(this,"Protokoll kopiert",Toast.LENGTH_SHORT).show();
         });
         button(root,"Protokoll leeren").setOnClickListener(v->{trace.setLength(0);log.setText("");record("Protokoll neu gestartet.");});
-        record("Version 0.2 | Android "+Build.VERSION.RELEASE+" API "+Build.VERSION.SDK_INT+" | Gadgetbridge-Pakete: "+installed.size());
+        record("Version 0.3 | Android "+Build.VERSION.RELEASE+" API "+Build.VERSION.SDK_INT+" | Gadgetbridge-Pakete: "+installed.size());
         record("Direktbefehle wirken nur bei laufender Gadgetbridge-Verbindung und erlaubten Debug-Befehlen.");
     }
     private void label(LinearLayout root,String text){TextView t=new TextView(this);t.setText(text);root.addView(t);}
@@ -124,9 +140,9 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
-        if(request==PICK&&result==RESULT_OK&&data!=null&&data.getData()!=null){selected=data.getData();load(selected);}
+        if(request==PICK&&result==RESULT_OK&&data!=null&&data.getData()!=null){synthetic=false;selected=data.getData();load(selected);}
     }
-    private void setPhotoButtons(){if(directPhoto!=null)directPhoto.setEnabled(photo!=null&&!loading&&!sending);if(normalPhoto!=null)normalPhoto.setEnabled(photo!=null&&!loading);}
+    private void setPhotoButtons(){if(directPhoto!=null)directPhoto.setEnabled(photo!=null&&!loading&&!sending);if(normalPhoto!=null)normalPhoto.setEnabled(photo!=null&&!loading);if(messagePhoto!=null)messagePhoto.setEnabled(photo!=null&&!loading&&!sending);}
     private void load(Uri uri){
         int max= DIMENSIONS[Math.max(0,sizes.getSelectedItemPosition())],token=++generation;
         loading=true;photo=null;preview.setImageDrawable(null);setPhotoButtons();record("Foto wird vorbereitet.");
@@ -157,18 +173,19 @@ public final class MainActivity extends Activity {
     @android.annotation.TargetApi(29) private void exportPhoto(String pkg,boolean useSms,Bitmap bmp){
         if(bmp==null||sending)return;
         sending=true;setPhotoButtons();
+        final boolean jpeg=formats.getSelectedItemPosition()==1;
         record("Gadgetbridge READ_MEDIA_IMAGES: "+(Build.VERSION.SDK_INT<33?"nicht anwendbar":(getPackageManager().checkPermission("android.permission.READ_MEDIA_IMAGES",pkg)==PackageManager.PERMISSION_GRANTED?"erteilt (Dateizugriff nicht garantiert)":"nicht erteilt")));
         new Thread(()->{
             Uri item=null;
             try{
                 android.content.ContentValues cv=new android.content.ContentValues();
-                cv.put(MediaStore.Images.Media.DISPLAY_NAME,"WatchPhotoTest_"+java.util.UUID.randomUUID()+".png");
-                cv.put(MediaStore.Images.Media.MIME_TYPE,"image/png");
+                cv.put(MediaStore.Images.Media.DISPLAY_NAME,"WatchPhotoTest_"+java.util.UUID.randomUUID()+(jpeg?".jpg":".png"));
+                cv.put(MediaStore.Images.Media.MIME_TYPE,jpeg?"image/jpeg":"image/png");
                 cv.put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/WatchPhotoTest");
                 cv.put(MediaStore.Images.Media.IS_PENDING,1);
                 item=getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,cv);
                 if(item==null)throw new IOException("MediaStore insert");
-                try(OutputStream out=getContentResolver().openOutputStream(item)){if(out==null||!bmp.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("PNG write");}
+                try(OutputStream out=getContentResolver().openOutputStream(item)){if(out==null||!bmp.compress(jpeg?Bitmap.CompressFormat.JPEG:Bitmap.CompressFormat.PNG,jpeg?85:100,out))throw new IOException("Bild schreiben");}
                 cv.clear();cv.put(MediaStore.Images.Media.IS_PENDING,0);if(getContentResolver().update(item,cv,null,null)!=1)throw new IOException("publish");
                 String path=null;
                 try(Cursor c=getContentResolver().query(item,new String[]{MediaStore.Images.Media.DATA},null,null,null)){if(c!=null&&c.moveToFirst())path=c.getString(0);}
@@ -177,7 +194,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(()->{
                     Set<String> all=new HashSet<>(getPreferences(0).getStringSet("exports",Collections.emptySet()));all.add(itemId);
                     getPreferences(0).edit().putStringSet("exports",all).apply();
-                    sending=false;setPhotoButtons();record("Testkopie gespeichert. Pfad verfügbar, Gadgetbridge-Leserecht unbekannt.");
+                    sending=false;setPhotoButtons();record("Testkopie gespeichert ("+(jpeg?"JPEG":"PNG")+"). Pfad verfügbar, Gadgetbridge-Leserecht unbekannt.");
                     dispatch(pkg,finalPath,useSms);
                 });
             } catch(Exception e){
@@ -195,25 +212,91 @@ public final class MainActivity extends Activity {
         record("Testkopien entfernt oder bereits weg: "+removed+"; Fehler: "+failed.size());
     }
     private void requestSend(int id){
-        if(id==PHOTO_ID&&(photo==null||loading))return;
+        if((id==PHOTO_ID||id==MESSAGE_PHOTO_ID)&&(photo==null||loading))return;
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){pending=id;requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},PERMISSION);return;}
-        post(id);
+        schedulePost(id);
+    }
+    private void schedulePost(int id){
+        if(delayed.isChecked()){
+            record("Test in 5 Sekunden. Jetzt das Handy sperren; App nicht beenden.");
+            handler.postDelayed(()->{if(!isFinishing()&&!isDestroyed())post(id);},5000L);
+        }else post(id);
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
         super.onRequestPermissionsResult(request,permissions,results);
-        if(request==PERMISSION){int id=pending;pending=0;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED&&id!=0)post(id);else record("Android-Benachrichtigungsberechtigung fehlt.");}
+        if(request==PERMISSION){int id=pending;pending=0;if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED&&id!=0)schedulePost(id);else record("Android-Benachrichtigungsberechtigung fehlt.");}
     }
     private void post(int id){
         NotificationManager nm=getSystemService(NotificationManager.class);
         if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE){record("Android-Benachrichtigungen sind gesperrt.");return;}
-        if(id==PHOTO_ID&&photo==null)return;
+        if((id==PHOTO_ID||id==MESSAGE_PHOTO_ID)&&photo==null)return;
+        String run=stamp();
         Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle((id==PHOTO_ID?"Foto-Test ":"Text-Test ")+stamp()).setContentText(id==PHOTO_ID?"Bitte Bild auf der Uhr öffnen.":"Android-Texttest")
+            .setContentTitle((id==PHOTO_ID||id==MESSAGE_PHOTO_ID?"Foto-Test ":id==REPLY_ID?"Antwort-Test ":"Text-Test ")+run).setContentText(id==PHOTO_ID||id==MESSAGE_PHOTO_ID?"Bitte Bild auf der Uhr öffnen.":"Antwort mit TEST oder Emoji möglich.")
             .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setWhen(System.currentTimeMillis()).setShowWhen(true);
         if(id==PHOTO_ID)b.setStyle(new Notification.BigPictureStyle().bigPicture(photo));
+        if(id==REPLY_ID||id==MESSAGE_PHOTO_ID){
+            Person self=new Person.Builder().setName("Ich").build();
+            Person sender=new Person.Builder().setName("Watch Photo Test").build();
+            Notification.MessagingStyle chat=new Notification.MessagingStyle(self);
+            Notification.MessagingStyle.Message msg=new Notification.MessagingStyle.Message("Test "+run,System.currentTimeMillis(),sender);
+            if(id==MESSAGE_PHOTO_ID){
+                String pkg=target(); if(pkg==null){record("Gadgetbridge nicht gefunden.");return;}
+                try{
+                    boolean jpeg=formats.getSelectedItemPosition()==1;
+                    Uri uri=PrivateImageProvider.save(this,photo,jpeg);
+                    grantUriPermission(pkg,uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    msg.setData(jpeg?"image/jpeg":"image/png",uri);
+                    record("Privater Bild-URI mit Lesegrant an "+pkg+" erstellt. Kein öffentlicher Dateipfad.");
+                }catch(Exception e){record("Privater Bildtest fehlgeschlagen: "+e.getClass().getSimpleName());return;}
+            }
+            chat.addMessage(msg);
+            b.setStyle(chat);
+        }
+        Intent reply=new Intent(this,ReplyReceiver.class).setAction(ReplyReceiver.ACTION).setData(Uri.parse("watchphototest://reply/"+UUID.randomUUID())).putExtra("run",run);
+        PendingIntent pi=PendingIntent.getBroadcast(this,0,reply,PendingIntent.FLAG_MUTABLE|PendingIntent.FLAG_ONE_SHOT);
+        RemoteInput ri=new RemoteInput.Builder(ReplyReceiver.KEY).setLabel("Testantwort").setAllowFreeFormInput(true).build();
+        Notification.Action action=new Notification.Action.Builder(android.R.drawable.ic_menu_send,"Antworten",pi).addRemoteInput(ri).setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).setAllowGeneratedReplies(false).build();
+        b.addAction(action);
+        b.extend(new Notification.WearableExtender().addAction(action));
+
         Notification n=b.build();
         if(id==PHOTO_ID&&!(n.extras.get(Notification.EXTRA_PICTURE) instanceof Bitmap)){record("Android hat kein Bitmap im erwarteten Bildfeld erzeugt.");return;}
-        try{nm.cancel(id);nm.notify(id,n);record("Android-Benachrichtigung erstellt. Weiterleitung nicht bestätigt.");}
+        try{nm.cancel(id);nm.notify(id,n);record("Android-Benachrichtigung "+run+" erstellt | Typ "+id+" | RemoteInput | Weiterleitung nicht bestätigt. Bildschirm sperren und Uhr prüfen.");}
         catch(RuntimeException e){record("Android-Nachricht fehlgeschlagen: "+e.getClass().getSimpleName());}
+    }
+    private void refreshReplies(){
+        if(replies!=null)replies.setText("Antworten (Handy oder Uhr):\n"+getSharedPreferences("backchannel",0).getString("replies","Noch keine Testantwort empfangen."));
+    }
+    @Override protected void onResume(){super.onResume();refreshReplies();}
+    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);getSharedPreferences("backchannel",0).unregisterOnSharedPreferenceChangeListener(replyListener);super.onDestroy();}
+    private void makeTestImage(){
+        selected=null;synthetic=true;++generation;loading=false;
+        int n=DIMENSIONS[Math.max(0,sizes.getSelectedItemPosition())];
+        photo=Bitmap.createBitmap(n,n,Bitmap.Config.ARGB_8888);
+        Canvas c=new Canvas(photo); c.drawColor(Color.WHITE);
+        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(Color.BLUE);c.drawRect(0,0,n,n/2f,p);
+        p.setColor(Color.YELLOW);c.drawCircle(n/2f,n/2f,n/4f,p);
+        p.setColor(Color.BLACK);p.setTextSize(n/6f);p.setTextAlign(Paint.Align.CENTER);c.drawText("TEST",n/2f,n*0.88f,p);
+        preview.setImageBitmap(photo);setPhotoButtons();record("Synthetisches Testbild "+n+" × "+n+" erstellt.");
+    }
+    private void diagnose(){
+        String pkg=target();if(pkg==null){record("Kein Gadgetbridge-Paket.");return;}
+        try{
+            PackageInfo info=getPackageManager().getPackageInfo(pkg,PackageManager.GET_PERMISSIONS);
+            boolean declared=info.requestedPermissions!=null&&Arrays.asList(info.requestedPermissions).contains("android.permission.READ_MEDIA_IMAGES");
+            record("Gadgetbridge "+info.versionName+" | READ_MEDIA_IMAGES deklariert: "+declared+" | erteilt: "+(getPackageManager().checkPermission("android.permission.READ_MEDIA_IMAGES",pkg)==PackageManager.PERMISSION_GRANTED));
+            String enabled=android.provider.Settings.Secure.getString(getContentResolver(),"enabled_notification_listeners");
+            record("Gadgetbridge Benachrichtigungszugriff (Einstellung): "+(enabled!=null&&enabled.contains(pkg+"/")));
+            record("Android-Bildtest braucht keinen allgemeinen Medienzugriff. Huawei-Bildfähigkeit / Bildoption / picResult nur im Gadgetbridge-Log überprüfbar.");
+        }catch(Exception e){record("Diagnose: "+e.getClass().getSimpleName());}
+    }
+    private void clearPrivateImages(){
+        File dir=new File(getFilesDir(),"test-pictures");
+        File[] entries=dir.listFiles();if(entries==null)return;
+        for(File file:entries){
+            revokeUriPermission(PrivateImageProvider.uri(this,file.getName()),Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            file.delete();
+        }
     }
 }
